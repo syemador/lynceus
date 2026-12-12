@@ -145,6 +145,96 @@ def replay_flags(df: pd.DataFrame, history: pd.DataFrame | None = None,
     return out
 
 
+def _lag_stats(X: np.ndarray, lag: int, window: int, min_std: float) -> tuple[np.ndarray, np.ndarray]:
+    """Correlation and RMS difference between the `window` hours ending at each hour and the
+    `window` hours ending `lag` hours earlier, per column of X (hours x sensors).
+
+    Both are NaN where either window is shorter than `window` hours or has a standard deviation
+    of at most `min_std`, because a correlation is undefined on a constant window.
+    """
+    n, m = X.shape
+    corr = np.full((n, m), np.nan)
+    rms = np.full((n, m), np.nan)
+    if n < lag + window:
+        return corr, rms
+    A = np.lib.stride_tricks.sliding_window_view(X[lag:], window, axis=0)
+    B = np.lib.stride_tricks.sliding_window_view(X[:n - lag], window, axis=0)
+    da, db = A - A.mean(-1, keepdims=True), B - B.mean(-1, keepdims=True)
+    va, vb = (da ** 2).mean(-1), (db ** 2).mean(-1)
+    ok = (np.sqrt(va) > min_std) & (np.sqrt(vb) > min_std)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = (da * db).mean(-1) / np.sqrt(va * vb)
+    d = np.sqrt(((A - B) ** 2).mean(-1))
+    corr[lag + window - 1:] = np.where(ok, r, np.nan)
+    rms[lag + window - 1:] = np.where(ok, d, np.nan)
+    return corr, rms
+
+
+REPLAY_MARGIN = 1.15  # the margin redteam/blue.py puts on its own threshold
+
+
+def replay_corr_flags(df: pd.DataFrame, lags=(24, 48), window: int = 12, min_corr: float = 0.98,
+                      min_std: float = 1e-6, *, baseline: pd.DataFrame) -> pd.DataFrame:
+    """Flag the hours in which a zone's readings repeat their own history, with or without
+    added noise: the signature of a replay that hides the actual process state.
+
+    For every reading and each lag, the detector correlates the `window` hours that end at an
+    hour with the `window` hours that end `lag` hours earlier. A reading repeats its history at
+    that lag when the correlation exceeds `min_corr` and the root mean square difference between
+    the two windows is below the smallest difference the same reading showed at the same lag,
+    with a correlation above `min_corr`, anywhere in `baseline`, divided by 1.15. A zone is
+    flagged when, at one lag, its tank level and at least one other of its readings repeat.
+    Zones with fewer than three readings in `df` are not checked, as in `replay_flags`.
+
+    `baseline` holds normal operation of the same plant: the training weeks of
+    `redteam/blue.Blue.baseline` for the simulator, training set 1 for BATADAL. The detector
+    needs it because C-Town repeats itself from day to day: on 16 normal simulated weeks, a
+    correlation above 0.98 on at least half of a zone's readings, the rule sketched in the build
+    plan, occurred in every zone this function checks, so a correlation threshold alone cannot
+    separate a replay from normal operation. The difference test learns how closely each
+    reading comes back to its own history in normal operation. A replay copies recorded
+    values, so the copy stays closer to them than normal operation does, and for most tank
+    levels the added noise of `replay_noisy` does not close that gap. The tank of zone T3
+    repeats its own history almost as closely as a noisy replay, so noisy replays there are
+    flagged in fewer hours. Requiring the tank level follows from the threat model: every
+    concealment level in `redteam/sim.py` replays the tank level.
+
+    Returns one boolean column per checked zone. `.attrs["lag"]` maps each zone to the lag that
+    matched at every hour (None when not flagged) and `.attrs["sensors"]` to the readings that
+    repeated at that hour.
+    """
+    lags = tuple(int(k) for k in lags)
+    flags, lag_at, sensors_at = {}, {}, {}
+    for zone, spec in ZONES.items():
+        cols = [c for c in zone_sensors(zone) if c in df.columns and c in baseline.columns]
+        if len(cols) < 3 or spec["tank"] not in cols:
+            continue
+        level = cols.index(spec["tank"])
+        X = df[cols].to_numpy(dtype=float)
+        Xb = baseline[cols].to_numpy(dtype=float)
+        hit = np.zeros(len(df), bool)
+        best_lag: list[int | None] = [None] * len(df)
+        best_sensors: list[list[str]] = [[] for _ in range(len(df))]
+        for lag in lags:
+            corr_b, rms_b = _lag_stats(Xb, lag, window, min_std)
+            floor = np.where(corr_b > min_corr, rms_b, np.inf).min(axis=0, initial=np.inf)
+            corr, rms = _lag_stats(X, lag, window, min_std)
+            with np.errstate(invalid="ignore"):
+                rep = (corr > min_corr) & (rms < floor / REPLAY_MARGIN)
+            now = rep[:, level] & (rep.sum(axis=1) >= 2) & ~hit
+            for i in np.flatnonzero(now):
+                best_lag[i] = lag
+                best_sensors[i] = [c for c, r in zip(cols, rep[i]) if r]
+            hit |= now
+        flags[zone] = hit
+        lag_at[zone] = best_lag
+        sensors_at[zone] = best_sensors
+    out = pd.DataFrame(flags, index=df.index)
+    out.attrs["lag"] = lag_at
+    out.attrs["sensors"] = sensors_at
+    return out
+
+
 def _runs(mask: pd.Series):
     """Yield (start, end) timestamps of consecutive True runs."""
     run_id = (mask != mask.shift()).cumsum()
