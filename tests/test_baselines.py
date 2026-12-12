@@ -38,6 +38,12 @@ def clean_week():
     return simulate(None, days=7, seed=902)[0]
 
 
+@pytest.fixture(scope="module")
+def second_normal_week():
+    from lynceus.redteam.sim import simulate
+    return simulate(None, days=7, seed=903)[0]
+
+
 def _split(week):
     """Fit on the first four days, set the threshold on the last three (60 hours after the
     12 warm-up hours that every score leaves out)."""
@@ -45,9 +51,11 @@ def _split(week):
 
 
 @pytest.fixture(scope="module")
-def fitted(normal_week):
+def fitted(normal_week, second_normal_week):
+    """Each baseline fitted on one normal week, its threshold set on a second one: a single
+    week split in two leaves thresholds too tight for weeks the model never saw."""
     from lynceus.baselines import cusum, erba_ae, pasad
-    return {m.__name__.rsplit(".", 1)[1]: m.fit(_split(normal_week), seed=0)
+    return {m.__name__.rsplit(".", 1)[1]: m.fit([normal_week], seed=0, holdout=[second_normal_week])
             for m in (pasad, erba_ae, cusum)}
 
 
@@ -192,9 +200,9 @@ def test_replay_corr_flags_a_noisy_replay_that_the_exact_rule_misses(normal_week
     assert "L_T4" in flags.attrs["sensors"]["T4"][first]
 
 
-def test_replay_corr_stays_quiet_on_a_normal_week(normal_week, clean_week):
+def test_replay_corr_stays_quiet_on_a_normal_week(normal_week, second_normal_week, clean_week):
     from lynceus.detect.process_batadal import replay_corr_flags
-    flags = replay_corr_flags(clean_week, baseline=normal_week)
+    flags = replay_corr_flags(clean_week, baseline=pd.concat([normal_week, second_normal_week]))
     assert list(flags.columns) == ["T1", "T2", "T3", "T4", "T5", "T7"]
     assert not flags.any().any()
 
@@ -320,3 +328,22 @@ def test_batadal_benchmark_rejects_unknown_methods_and_splits():
         batadal_benchmark("nope", seed=0)
     with pytest.raises(ValueError, match="unknown split"):
         batadal_benchmark("pasad", seed=0, split="train1")
+
+
+def test_a_contiguous_recording_replay_leaves_no_daily_repeat(normal_week, second_normal_week, clean_week):
+    """The case builder's attacker replays a stretch of an earlier week, matched at takeover, so
+    the lag check that catches BATADAL's looped replays finds nothing repeated; the reported
+    tank levels do not jump at takeover either."""
+    from lynceus.detect.process_batadal import replay_corr_flags
+    from lynceus.redteam.sim import conceal, replay_start
+    base = pd.concat([normal_week])
+    looped = conceal(clean_week, "T7", 48, 108, "replay_plant", seed=2)
+    spliced = conceal(clean_week, "T7", 48, 108, "replay_plant", seed=2, recording=second_normal_week)
+    assert replay_corr_flags(looped, baseline=base).iloc[48:108].any().sum() >= 4
+    assert not replay_corr_flags(spliced, baseline=base).iloc[48:108].any().any()
+    levels = [c for c in clean_week.columns if c.startswith("L_")]
+    s = replay_start(clean_week, second_normal_week, list(clean_week.columns), 48, 108)
+    assert s % 24 == 0 and 1 <= s <= 168 - 60
+    jump = (spliced[levels].iloc[48] - clean_week[levels].iloc[47]).abs().max()
+    loop_jump = (looped[levels].iloc[48] - clean_week[levels].iloc[47]).abs().max()
+    assert jump <= max(loop_jump, 1.0)

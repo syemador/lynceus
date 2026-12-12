@@ -93,6 +93,15 @@ def _simulate(key: str) -> tuple[pd.DataFrame, dict]:
                         benign=a["benign"])
 
 
+RECORDING_SEED_OFFSET = 50000  # the attacker's recording: a normal week of its own seed
+
+
+def recording_week(seed: int) -> pd.DataFrame:
+    """The week before a case's week, as the attacker recorded it: a normal week of the plant
+    with its own demand draw, which the replay plays back (redteam/sim.py, conceal)."""
+    return simulate_week(None, seed + RECORDING_SEED_OFFSET)[0]
+
+
 def simulate_week(attack: dict | None, seed: int, benign: dict | None = None):
     """One simulated case week (hourly readings, extra outputs), kept for the process."""
     df, extra = _simulate(json.dumps({"attack": attack, "seed": seed, "benign": benign},
@@ -308,7 +317,8 @@ def build_cases(specs, out_root: Path, params: NetParams, log=print, split: str 
         ph = physics(spec)
         att, ev = ph["attack"], ph["event"]
         views = make_views(ph["measured"], att["zone"] if att else "T1", T0, T1, spec.level,
-                           spec.injection, spec.seed)
+                           spec.injection, spec.seed,
+                           recording=recording_week(spec.seed) if spec.level != "none" else None)
         hds, wds = f"ct:{spec.split}:{spec.case_id}", f"ctw:{spec.split}:{spec.case_id}"
         _, records, hist = _capture(views, spec, att, ev, params,
                                     out_root / "captures" / spec.case_id, spec.seed, wds)

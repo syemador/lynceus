@@ -58,6 +58,25 @@ def _model(demand_mult: float, seed: int):
     return wn
 
 
+def _rule_controls(wn):
+    """Replace the [CONTROLS] of every level-switched pump and valve with rules of the same logic.
+
+    Attacks and sensor faults rewrite an actuator's logic as rules, and EPANET evaluates rules on
+    its rule time step while it checks simple controls at every hydraulic step. Running every
+    week, attacked or not, on rules keeps the control implementation identical across weeks, so an
+    attacked week matches the normal week of its seed until the attack window opens."""
+    from wntr.network.controls import ControlAction, LinkStatus, Rule, ValueCondition
+    for name in list(wn.control_name_list):
+        if any(a.target()[0].name in CONTROL_RULES for a in wn.get_control(name).actions()):
+            wn.remove_control(name)
+    for act, (tank, lo, hi) in CONTROL_RULES.items():
+        link, node = wn.get_link(act), wn.get_node(tank[2:])
+        for name, cond, status in ((f"{act}_n_on", ValueCondition(node, "level", "<", lo), LinkStatus.Open),
+                                   (f"{act}_n_off", ValueCondition(node, "level", ">", hi), LinkStatus.Closed)):
+            wn.add_control(name, Rule(cond, [ControlAction(link, "status", status)], [],
+                                      priority=3, name=name))
+
+
 def _window_rules(wn, attack: dict):
     """Replace the controller logic of the attacked actuators with time-windowed rules."""
     from wntr.network.controls import (AndCondition, ControlAction, LinkStatus, OrCondition,
@@ -187,6 +206,7 @@ def simulate(attack: dict | None = None, days: int = 7, demand_mult: float = 1.0
     wn.options.time.duration = days * 24 * 3600
     wn.options.time.report_timestep = 3600
     wn.options.time.hydraulic_timestep = 900
+    _rule_controls(wn)
     if attack:
         _window_rules(wn, attack)
     if benign:
@@ -217,11 +237,59 @@ def simulate(attack: dict | None = None, days: int = 7, demand_mult: float = 1.0
     return df, {"low_pressure_hours": low, "max_levels": max_levels}
 
 
-def conceal(true: pd.DataFrame, zone: str, t0: int, t1: int, level: str, seed: int = 0) -> pd.DataFrame:
-    """What SCADA reports when the attacker replays a 24-hour recording taken before the attack."""
+def replay_start(true: pd.DataFrame, recording: pd.DataFrame, cols: list[str], t0: int,
+                 t1: int) -> int:
+    """Where in its recording the attacker starts the replay: the same hour of the day as the
+    takeover, on the day whose readings just before that hour best match the plant's at the
+    takeover, so the reported values do not jump when the replay begins. Tank levels decide the
+    match when the replay covers any; otherwise every replayed reading does, scaled by its spread
+    over the recording."""
+    span = t1 - t0
+    starts = [s for s in range(t0 % 24 or 24, len(recording) - span + 1, 24) if s >= 1]
+    if not starts:
+        raise ValueError(f"the recording ({len(recording)} hours) is shorter than the replay ({span} hours)")
+    keys = [c for c in cols if c.startswith("L_")] or [c for c in cols if not c.startswith("S_")] or cols
+    scale = recording[keys].std().replace(0, 1.0)
+    now = true[keys].iloc[t0 - 1]
+    return min(starts, key=lambda s: (float((((recording[keys].iloc[s - 1] - now) / scale) ** 2).sum()), s))
+
+
+def conceal(true: pd.DataFrame, zone: str, t0: int, t1: int, level: str, seed: int = 0,
+            recording: pd.DataFrame | None = None) -> pd.DataFrame:
+    """What SCADA reports when the attacker replays readings it recorded earlier.
+
+    With `recording` (the plant's readings of an earlier normal week, as the attacker captured
+    them), the attacker replays one contiguous stretch of it, as long as the attack, starting on
+    the matched day at the takeover's hour of the day (`replay_start`). The replayed readings keep
+    the plant's day-to-day variation, so a check of the readings against their own values 24 or
+    48 hours earlier finds nothing repeated. Without `recording`, the attacker loops the 24 hours
+    before the attack, the construction of BATADAL's replays, which repeats every day.
+    Noisy levels add sensor noise to every replayed reading except pump and valve states."""
     rep = true.copy()
     if level == "none":
         return rep
+    spec = ZONES[zone]
+    cols = [spec["tank"]] + [f"{p}_{a}" for a in spec["actuators"] for p in ("F", "S")]
+    if level == "replay_all":
+        cols = zone_sensors(zone)
+    if level == "replay_plant":
+        cols = list(true.columns)
+    rng = np.random.default_rng(seed + 7)
+    if recording is not None:
+        s = replay_start(true, recording, cols, t0, t1)
+        source, src_of = recording, (lambda h: s + (h - t0))
+    else:
+        rec0 = max(0, t0 - 24)
+        source, src_of = true, (lambda h: rec0 + (h - t0) % 24)
+    for h in range(t0, min(t1, len(rep))):
+        src = src_of(h)
+        for c in cols:
+            v = source[c].iloc[src]
+            if level in ("replay_noisy", "replay_all", "replay_plant") and not c.startswith("S_"):
+                sd = next((s_ for k, s_ in NOISE.items() if c.startswith(k)), 0.0) * 1.5
+                v = round(float(v + rng.normal(0, sd)), 2)
+            rep.iloc[h, rep.columns.get_loc(c)] = v
+    return rep
     spec = ZONES[zone]
     cols = [spec["tank"]] + [f"{p}_{a}" for a in spec["actuators"] for p in ("F", "S")]
     if level == "replay_all":

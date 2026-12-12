@@ -45,14 +45,15 @@ def covered_plcs(zone: str, level: str) -> list[str]:
 
 
 def make_views(measured: pd.DataFrame, zone: str, t0: int, t1: int, level: str,
-               injection: str | None, seed: int) -> dict[str, pd.DataFrame]:
+               injection: str | None, seed: int,
+               recording: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
     if level == "none":
         if injection is not None:
             raise ValueError("concealment level none takes no injection point")
         return {name: measured.copy() for name in VIEWS}
     if injection not in INJECTIONS:
         raise ValueError(f"level {level} needs an injection point in {INJECTIONS}, got {injection}")
-    rep = conceal(measured, zone, t0, t1, level, seed=seed)
+    rep = conceal(measured, zone, t0, t1, level, seed=seed, recording=recording)
     replayed = {"scada_server": ("historian",),
                 "network_mitm": ("historian", "wire_scada"),
                 "plc": VIEWS}[injection]
