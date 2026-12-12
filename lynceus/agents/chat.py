@@ -5,6 +5,11 @@ An answer can carry reasoning text, wrap its JSON in a code fence, write a tool 
 instead of returning it as a structured call, or send arguments that are not valid JSON.
 complete() turns every reply into the same shape, clean text plus a list of ToolCall, so the
 agent loops can answer each problem instead of failing on it.
+
+repair=False (the no_repair ablation) switches the repairs off: arguments must then be a
+strict JSON object, and complete() counts a tool call written as text in Reply.text_calls
+instead of parsing it, so the agent loop can record it as a failure. Each ToolCall says
+whether the layer had to repair it.
 """
 from __future__ import annotations
 
@@ -26,12 +31,14 @@ class ToolCall:
     name: str
     arguments: dict | None
     error: str | None = None
+    repaired: bool = False  # accepted only after the chat layer fixed the call
 
 
 @dataclass
 class Reply:
     content: str
     tool_calls: list[ToolCall]
+    text_calls: int = 0  # tool calls written as text that were not parsed (repair off)
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.S)
@@ -57,6 +64,21 @@ def strip_reasoning(text: str | None) -> str:
 def unfence(text: str) -> str:
     m = _FENCE.match(text.strip())
     return m.group(1).strip() if m else text.strip()
+
+
+def strict_arguments(raw: str | dict | None) -> tuple[dict | None, str | None]:
+    """Tool-call arguments that are already a JSON object, without any repair."""
+    if raw is None or raw == "":
+        return {}, None
+    if isinstance(raw, dict):
+        return raw, None
+    try:
+        value = json.loads(str(raw))
+    except (json.JSONDecodeError, RecursionError):
+        return None, f"arguments were not valid JSON: {str(raw)[:200]}"
+    if isinstance(value, dict):
+        return value, None
+    return None, f"arguments must be a JSON object, not {type(value).__name__}"
 
 
 def parse_arguments(raw: str | dict | None) -> tuple[dict | None, str | None]:
@@ -90,21 +112,30 @@ def _value(text: str):
         return text
 
 
-def parse_text_tool_calls(text: str) -> tuple[str, list[ToolCall]]:
+def parse_text_tool_calls(text: str, offered: bool = True) -> tuple[str, list[ToolCall]]:
     """Tool calls the model wrote as text, in either Qwen format: a JSON object inside
     <tool_call>, or <function=NAME> with <parameter=KEY> blocks. Returns the text without
-    the calls, and the calls."""
+    the calls, and the calls.
+
+    offered says whether the request sent the tools through the API. The server then parses
+    tool calls itself, so a call recovered from the text counts as repaired. When the tools are
+    described in the prompt instead, text is the expected channel, and a call counts as
+    repaired only when its arguments needed a fix."""
     calls: list[ToolCall] = []
 
     def from_block(block: str) -> ToolCall:
         cid = f"text-call-{len(calls) + 1}"
         m = _FUNC.search(block)
         if m:
-            return ToolCall(cid, m.group(1), {k: _value(v) for k, v in _PARAM.findall(m.group(2))})
+            return ToolCall(cid, m.group(1), {k: _value(v) for k, v in _PARAM.findall(m.group(2))},
+                            repaired=offered)
         obj, err = parse_arguments(block)
         if obj is not None and obj.get("name"):
-            args, aerr = parse_arguments(obj.get("arguments", obj.get("parameters")))
-            return ToolCall(cid, str(obj["name"]), args, aerr)
+            raw = obj.get("arguments", obj.get("parameters"))
+            args, aerr = parse_arguments(raw)
+            fixed = strict_arguments(block)[1] is not None or strict_arguments(raw)[1] is not None
+            return ToolCall(cid, str(obj["name"]), args, aerr,
+                            repaired=aerr is None and (offered or fixed))
         return ToolCall(cid, "", None, err or "the tool call names no tool")
 
     for block in _TOOL_BLOCK.findall(text):
@@ -158,8 +189,11 @@ def _context_error() -> type:
 
 
 def complete(client, cfg, messages: list[dict], tools: list[dict] | None,
-             retries: int = 3, backoff: float = 2.0) -> Reply:
-    """One chat completion with the role's sampling settings, normalized into a Reply."""
+             retries: int = 3, backoff: float = 2.0, repair: bool = True) -> Reply:
+    """One chat completion with the role's sampling settings, normalized into a Reply.
+
+    tools=None sends no tools field. With repair=False, arguments that are not a strict JSON
+    object come back as errors and tool calls written as text are counted, not parsed."""
     budget = None
     if cfg.context_tokens:
         budget = int((cfg.context_tokens - _RESERVED_TOKENS) * _CHARS_PER_TOKEN)
@@ -195,8 +229,16 @@ def complete(client, cfg, messages: list[dict], tools: list[dict] | None,
     content = strip_reasoning(getattr(msg, "content", None))
     calls = []
     for c in getattr(msg, "tool_calls", None) or []:
-        args, err = parse_arguments(c.function.arguments)
-        calls.append(ToolCall(c.id or f"call-{len(calls) + 1}", c.function.name, args, err))
+        args, err = strict_arguments(c.function.arguments)
+        fixed = False
+        if err and repair:
+            args, err = parse_arguments(c.function.arguments)
+            fixed = err is None
+        calls.append(ToolCall(c.id or f"call-{len(calls) + 1}", c.function.name, args, err, fixed))
+    text_calls = 0
     if not calls and ("<tool_call>" in content or "<function=" in content):
-        content, calls = parse_text_tool_calls(content)
-    return Reply(content, calls)
+        if repair:
+            content, calls = parse_text_tool_calls(content, offered=bool(tools))
+        else:
+            text_calls = max(len(_TOOL_BLOCK.findall(content)), len(_FUNC.findall(content)), 1)
+    return Reply(content, calls, text_calls)

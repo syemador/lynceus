@@ -10,6 +10,11 @@ The server listens on 127.0.0.1 only. With `offload: fit` in config.yaml, llama.
 how much of the model goes on the GPU. If that start fails for lack of GPU memory, LYNCEUS keeps
 the experts of the first N layers in system RAM, trying N = 16, 24, 28, 32, 36, 40, and stores
 the first setting that loads, so the next start goes straight to it.
+
+Two servers can run side by side. "main" serves the model of the `model:` block on port 8080;
+"small" serves the dense model of the `small_model:` block on port 8081, for the small_model
+variant, with its own state, fit and log files. The small block shares the llama.cpp build of
+the main block. Every function here takes the server's name or its ServerConfig.
 """
 from __future__ import annotations
 
@@ -65,14 +70,39 @@ class ServerConfig:
     extra_args: list[str] = field(default_factory=list)
     binary: str | None = None
     model_path: str | None = None
+    name: str = "main"
 
     @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
 
-def load_server_config(path: Path | None = None) -> ServerConfig:
-    return ServerConfig(**load_config(path)["model"])
+BLOCKS = {"main": "model", "small": "small_model"}
+SHARED = ("runtime", "variant", "host", "binary")  # what the small block takes from the main one
+
+
+def load_server_config(name: str = "main", path: Path | None = None) -> ServerConfig:
+    """The server `name` (main or small) from config.yaml: the `model:` block for main, the
+    `small_model:` block for small, which shares the llama.cpp build and host of the main one."""
+    if name not in BLOCKS:
+        raise ValueError(f"unknown model server {name!r}; use one of {', '.join(BLOCKS)}")
+    cfg = load_config(path)
+    block = dict(cfg[BLOCKS[name]])
+    if name != "main":
+        block = {**{k: cfg["model"][k] for k in SHARED if k in cfg["model"]}, **block}
+    return ServerConfig(**block, name=name)
+
+
+def _server(name: "str | ServerConfig") -> ServerConfig:
+    return name if isinstance(name, ServerConfig) else load_server_config(name)
+
+
+def _files(name: str) -> tuple[Path, Path, Path]:
+    """The state, fit and log files of one server."""
+    if name == "main":
+        return STATE, FIT, LOG
+    return (PROCESSED / f"llama-server-{name}.json", PROCESSED / f"llama-server-{name}-fit.json",
+            PROCESSED / f"llama-server-{name}.log")
 
 
 # ---------------------------------------------------------------- install
@@ -332,7 +362,7 @@ def _read(path: Path) -> dict:
 
 
 def read_fit(cfg: ServerConfig) -> str | int | None:
-    return _read(FIT).get(cfg.file)
+    return _read(_files(cfg.name)[1]).get(cfg.file)
 
 
 def _spawn_kwargs() -> dict:
@@ -343,10 +373,11 @@ def _spawn_kwargs() -> dict:
 
 
 def _wait_ready(cfg: ServerConfig, proc, wait: float, sleep) -> str:
+    log_file = _files(cfg.name)[2]
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            text = LOG.read_text(errors="replace") if LOG.exists() else ""
+            text = log_file.read_text(errors="replace") if log_file.exists() else ""
             return "oom" if OOM.search(text) else "failed"
         h = health(cfg)
         if h == "ours":
@@ -357,8 +388,8 @@ def _wait_ready(cfg: ServerConfig, proc, wait: float, sleep) -> str:
     return "timeout"
 
 
-def _log_tail(n: int = 15) -> str:
-    lines = LOG.read_text(errors="replace").splitlines() if LOG.exists() else []
+def _log_tail(log_file: Path, n: int = 15) -> str:
+    lines = log_file.read_text(errors="replace").splitlines() if log_file.exists() else []
     return "\n".join(lines[-n:])
 
 
@@ -374,60 +405,65 @@ def _wait_loaded(cfg: ServerConfig, wait: float, sleep) -> bool:
     return False
 
 
-def start(cfg: ServerConfig | None = None, log=print, launcher=subprocess.Popen,
+def start(name: str | ServerConfig = "main", log=print, launcher=subprocess.Popen,
           wait: float = 900.0, sleep=time.sleep) -> dict:
-    """Start llama-server and wait until it serves the model. Returns the stored state, with
-    "launched" true when this call started the server."""
-    cfg = cfg or load_server_config()
+    """Start the llama-server of one server (main or small, or its ServerConfig) and wait until
+    it serves the model. Returns the stored state, with "launched" true when this call started
+    the server."""
+    cfg = _server(name)
+    state_file, fit_file, log_file = _files(cfg.name)
+    block = BLOCKS.get(cfg.name, "model")
     h = health(cfg)
     if h == "loading":
         log(f"model server at {cfg.url} is loading the model; waiting")
         h = "ours" if _wait_loaded(cfg, wait, sleep) else health(cfg)
     if h == "ours":
         log(f"model server already running at {cfg.url}")
-        return {**(_read(STATE) or {"port": cfg.port}), "launched": False}
+        return {**(_read(state_file) or {"port": cfg.port}), "launched": False}
     if h == "foreign":
         raise RuntimeError(f"another program answers on {cfg.host}:{cfg.port}. Stop it, or set "
-                           f"model.port and defaults.base_url in {config_path()} to a free port")
+                           f"{block}.port and the base_url of the agent roles that use it in "
+                           f"{config_path()} to a free port")
     binary, model = find_binary(cfg), model_file(cfg)
     if not binary or not model.exists():
-        raise RuntimeError("the model server is not installed; run: python -m lynceus model install")
+        raise RuntimeError("the model server is not installed; run: python -m lynceus model install"
+                           + ("" if cfg.name == "main" else f" --model {cfg.name}"))
     PROCESSED.mkdir(parents=True, exist_ok=True)
     for offload in offload_candidates(cfg, read_fit(cfg)):
         cmd = server_command(cfg, binary, model, offload)
         how = ("llama.cpp sizes the GPU share" if offload == "fit"
                else f"experts of the first {offload} layers stay in system RAM")
-        log(f"starting llama-server on {cfg.url} ({how}); log: {LOG}")
-        with open(LOG, "wb") as out:
+        log(f"starting llama-server on {cfg.url} ({how}); log: {log_file}")
+        with open(log_file, "wb") as out:
             proc = launcher(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             cwd=str(binary.parent), env=child_env(), **_spawn_kwargs())
         state = {"pid": proc.pid, "port": cfg.port, "offload": offload, "model": cfg.file,
                  "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "ready": False}
-        STATE.write_text(json.dumps(state))  # recorded at once, so `model stop` can find it
+        state_file.write_text(json.dumps(state))  # recorded at once, so `model stop` can find it
         _CHILDREN[proc.pid] = proc
         try:
             outcome = _wait_ready(cfg, proc, wait, sleep)
         except BaseException:  # Ctrl+C or any error while loading: leave no server behind
-            _stop_child(proc.pid)
+            _stop_child(proc.pid, state_file)
             raise
         if outcome == "ready":
             state["ready"] = True
-            STATE.write_text(json.dumps(state))
-            fits = _read(FIT)
+            state_file.write_text(json.dumps(state))
+            fits = _read(fit_file)
             fits[cfg.file] = offload
-            FIT.write_text(json.dumps(fits))
+            fit_file.write_text(json.dumps(fits))
             log(f"model server ready ({cfg.alias})")
             return {**state, "launched": True}
-        _stop_child(proc.pid)
+        _stop_child(proc.pid, state_file)
         if outcome == "oom":
             log("not enough GPU memory at this setting; moving more of the model to system RAM")
             continue
-        raise RuntimeError(f"llama-server did not start ({outcome}). Last lines of {LOG}:\n"
-                           + _log_tail())
-    raise RuntimeError(f"the model did not fit in memory at any setting; see {LOG}")
+        raise RuntimeError(f"llama-server did not start ({outcome}). Last lines of {log_file}:\n"
+                           + _log_tail(log_file))
+    raise RuntimeError(f"the model did not fit in memory at any setting; see {log_file}")
 
 
-def _stop_child(pid: int) -> None:
+def _stop_child(pid: int, state_file: Path) -> None:
     _kill(pid)
     child = _CHILDREN.pop(pid, None)
     if child is not None and hasattr(child, "wait"):
@@ -435,7 +471,7 @@ def _stop_child(pid: int) -> None:
             child.wait(timeout=60)
         except subprocess.TimeoutExpired:
             child.kill()
-    STATE.unlink(missing_ok=True)
+    state_file.unlink(missing_ok=True)
 
 
 def _cmdline(pid: int) -> str:
@@ -475,25 +511,27 @@ def _kill(pid: int) -> None:
             pass
 
 
-def stop(log=print) -> bool:
-    """Stop the server LYNCEUS started. A process LYNCEUS did not start is left alone."""
-    state = _read(STATE)
+def stop(name: str | ServerConfig = "main", log=print) -> bool:
+    """Stop the server LYNCEUS started under this name. A process LYNCEUS did not start is left
+    alone."""
+    state_file = _files(name.name if isinstance(name, ServerConfig) else name)[0]
+    state = _read(state_file)
     pid = state.get("pid")
     if not pid or not _is_lynceus_server(pid, state):
-        STATE.unlink(missing_ok=True)
+        state_file.unlink(missing_ok=True)
         log("no model server started by LYNCEUS is running")
         return False
-    _stop_child(pid)
+    _stop_child(pid, state_file)
     log(f"model server stopped (pid {pid})")
     return True
 
 
-def status(cfg: ServerConfig | None = None) -> dict:
-    cfg = cfg or load_server_config()
+def status(name: str | ServerConfig = "main") -> dict:
+    cfg = _server(name)
     return {"server": health(cfg), "url": cfg.url, "binary": str(find_binary(cfg) or "not installed"),
             "model": str(model_file(cfg)) if model_file(cfg).exists() else "not downloaded",
             "model_verified": model_verified(cfg), "stored_offload": read_fit(cfg),
-            "running": _read(STATE) or None}
+            "running": _read(_files(cfg.name)[0]) or None}
 
 
 def uses_local_server(cfg: ServerConfig, base_urls) -> bool:
@@ -502,16 +540,17 @@ def uses_local_server(cfg: ServerConfig, base_urls) -> bool:
 
 
 @contextmanager
-def running(cfg: ServerConfig | None = None, log=print):
-    """Make sure the model server runs for the duration of the block when the agents use it.
-    A server this block started is stopped at the end; one that was already up keeps running."""
-    from .agents.llm import load_roles
-    cfg = cfg or load_server_config()
+def running(name: str | ServerConfig = "main", log=print):
+    """Make sure the server `name` (main or small, or its ServerConfig) runs for the duration of
+    the block when an agent role uses it. A server this block started is stopped at the end; one
+    that was already up keeps running."""
+    from .agents import llm
+    cfg = _server(name)
     started = False
-    if uses_local_server(cfg, [r.base_url for r in load_roles().values()]) and health(cfg) != "ours":
+    if uses_local_server(cfg, [r.base_url for r in llm.load_roles().values()]) and health(cfg) != "ours":
         started = start(cfg, log).get("launched", False)
     try:
         yield cfg
     finally:
         if started:
-            stop(log)
+            stop(cfg, log)

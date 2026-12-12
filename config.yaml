@@ -1,7 +1,10 @@
 # LYNCEUS configuration.
 #
-# model     the local model server LYNCEUS installs and runs (python -m lynceus model ...)
-# defaults  settings every agent role inherits; a role under agents can override any of them
+# model        the local model server LYNCEUS installs and runs (python -m lynceus model ...)
+# small_model  the second model server, a dense model that fits an 8 GB GPU, for the
+#              small_model variant (python -m lynceus model ... --model small); it shares the
+#              llama.cpp build of the model block
+# defaults     settings every agent role inherits; a role under agents can override any of them
 #
 # To send a role to another OpenAI-compatible endpoint, give it base_url and model, plus
 # api_key_env (the name of the environment variable holding the key) when the endpoint needs
@@ -25,6 +28,23 @@ model:
   # binary: C:\path\to\llama-server.exe    use an existing llama-server instead of installing one
   # model_path: D:\models\file.gguf        use a model file stored somewhere else
 
+# The LM Studio team quantized the dense Qwen/Qwen3.5-9B with llama.cpp; the file embeds the
+# official chat template. The Hugging Face API gave repo, revision, file, size and SHA-256
+# (the revision's tree and the file's LFS metadata); Qwen/Qwen3.5-9B's config.json gave
+# layers (num_hidden_layers).
+small_model:
+  repo: lmstudio-community/Qwen3.5-9B-GGUF
+  revision: 1379f25c6b505a3fc737bd7818cb09389cf807c1
+  file: Qwen3.5-9B-Q4_K_M.gguf
+  sha256: cd76ec205963b3b33350093e6904d9de16c4e666fd104e1f632d25c7f15f2a13
+  size: 5627044256
+  layers: 32
+  alias: qwen3.5-9b
+  port: 8081
+  context: 32768                    # 8 of the 32 layers keep a KV cache, so 32768 tokens take about 1 GiB
+  offload: fit
+  extra_args: [-np, "1", -fa, "on", --no-webui, --chat-template-kwargs, '{"enable_thinking": false}']
+
 defaults:
   model: qwen3.6-35b-a3b
   base_url: http://127.0.0.1:8080/v1
@@ -45,3 +65,6 @@ agents:
   triage: {max_tool_rounds: 4}
   investigate: {max_tool_rounds: 10}
   explain: {max_tool_rounds: 4}
+  # the small model's endpoint; under the small_model variant every agent uses it and keeps
+  # its own round limit
+  small: {model: qwen3.5-9b, base_url: http://127.0.0.1:8081/v1, context_tokens: 32768}

@@ -79,6 +79,13 @@ class FakeClient:
         return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
 
+def _low_t3(rid, evidence=None):
+    """A typed assertion: L_T3 at the historian stays below 1 m in the hour of rid."""
+    return {"signal": "L_T3", "source": "historian", "relation": "below", "value": 1.0,
+            "window": ["2017-01-16T09:00:00", "2017-01-16T09:00:00"], "other_signal": None,
+            "other_source": None, "evidence": evidence or [rid]}
+
+
 def test_agent_chain_with_citation_repair(tmp_path):
     store = EvidenceStore(tmp_path / "e.sqlite")
     rid = "batadal:test:2017-01-16T09:00:00"
@@ -91,23 +98,29 @@ def test_agent_chain_with_citation_repair(tmp_path):
     store.put_incidents([inc])
     iid = inc.incident_id
     roles = {r: RoleConfig(model="fake") for r in ("triage", "investigate", "explain")}
+    bogus = "batadal:test:BOGUS"
     clients = {
         "triage": FakeClient([
             {"tool": "get_incident", "args": {"incident_id": iid}},
             {"answer": {"severity": "high", "verdict": "investigate",
-                        "rationale": [{"text": "T3 low", "evidence": ["batadal:test:BOGUS"]}]}},
+                        "rationale": [{"text": "T3 low", "assertions": [_low_t3(rid, [bogus])],
+                                       "evidence": [bogus]}]}},
             {"answer": {"severity": "high", "verdict": "investigate",
-                        "rationale": [{"text": "T3 low", "evidence": [rid]}]}}]),
+                        "rationale": [{"text": "T3 low", "assertions": [_low_t3(rid)],
+                                       "evidence": [rid]}]}}]),
         "investigate": FakeClient([
             {"tool": "control_logic", "args": {"actuator": "PU4"}},
-            {"answer": {"hypothesis": "L_T3 spoofed", "attack_type": "replay",
+            {"answer": {"verdict": "attack", "cause": "attack", "hypothesis": "L_T3 spoofed",
                         "affected_assets": ["T3", "PU4"], "confidence": "medium",
+                        "concealment": {"present": True, "falsified_signals": ["L_T3"],
+                                        "extent": "zone", "injection": "unknown"},
                         "pivots": [{"question": "q", "tool": "control_logic", "finding": "f",
-                                    "evidence": [al.alert_id]}],
-                        "findings": [{"text": "t", "evidence": [iid]}]}}]),
+                                    "evidence": [al.alert_id], "supports": 0}],
+                        "findings": [{"text": "t", "assertions": [_low_t3(rid)],
+                                      "evidence": [rid, al.alert_id, iid]}]}}]),
         "explain": FakeClient([
             {"answer": {"title": "T3", "summary": "s",
-                        "narrative": [{"text": "n", "evidence": [rid]}],
+                        "narrative": [{"text": "n", "finding": 0, "evidence": [rid]}],
                         "techniques": [{"id": "T0856", "name": "Spoof Reporting Message",
                                         "why": "w", "evidence": [rid]}],
                         "physical_impact": "p", "recommended_actions": ["a"]}}]),
@@ -115,7 +128,12 @@ def test_agent_chain_with_citation_repair(tmp_path):
     rep = investigate_incident(iid, store, roles, clients)
     assert rep["status"] == "explained"
     assert rep["triage"]["errors"] == []  # repaired after one round
+    assert any(bogus in e for e in rep["triage"]["first_errors"])
+    assert rep["investigation"]["errors"] == [] and rep["explanation"]["errors"] == []
     assert rep["citations"]["explain"] == {"claims": 2, "fully_cited": 2}
+    assert rep["claims"]["investigate"] == {"claims": 2, "cited": 2, "assertions": 1,
+                                            "supported": 1, "bound": 2}
+    assert rep["answer"]["verdict"] == "attack"
     assert "T0856" in to_markdown(rep)
 
 
@@ -183,7 +201,7 @@ def test_agent_recovers_from_open_weight_quirks(tmp_path):
     from lynceus.agents.tools import Toolbox
     store, iid, rid = _one_incident(tmp_path)
     answer = {"severity": "high", "verdict": "investigate",
-              "rationale": [{"text": "T3 low", "evidence": [rid]}]}
+              "rationale": [{"text": "T3 low", "assertions": [_low_t3(rid)], "evidence": [rid]}]}
     client = ScriptedClient([
         ('<think>look first</think><tool_call>{"name": "no_such_tool", "arguments": {}}</tool_call>', []),
         ("", [("get_incident", '{"incident_id": "%s",}' % iid)]),
@@ -205,11 +223,12 @@ def test_tool_results_are_clipped(tmp_path):
     store, iid, rid = _one_incident(tmp_path)
     big = SimpleNamespace(call=lambda name, args: "x" * 50_000)
     answer = {"severity": "low", "verdict": "investigate",
-              "rationale": [{"text": "t", "evidence": [rid]}]}
+              "rationale": [{"text": "t", "assertions": [_low_t3(rid)], "evidence": [rid]}]}
     client = ScriptedClient([("", [("get_incident", json.dumps({"incident_id": iid}))]),
                              (json.dumps(answer), [])])
-    run_agent("triage", RoleConfig(model="m", max_tool_chars=1000), client, big, "t",
-              store.known_ids())
+    run = run_agent("triage", RoleConfig(model="m", max_tool_chars=1000), client, big, "t",
+                    store.known_ids(), records=store.records_by_ids)
+    assert run.errors == []
     tool_msg = client.sent[1][-1]
     assert tool_msg["role"] == "tool"
     assert 1000 < len(tool_msg["content"]) < 1100 and tool_msg["content"].startswith("x" * 1000)

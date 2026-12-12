@@ -204,3 +204,62 @@ def test_windows_process_handling_uses_taskkill_and_powershell(monkeypatch):
     L._kill(12)
     assert runs[0][0] == "powershell" and "ProcessId=12" in runs[0][-1]
     assert runs[1] == ["taskkill", "/PID", "12", "/T", "/F"]
+
+
+def test_the_small_server_reads_its_own_block_and_shares_the_runtime(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "model: {runtime: b1, variant: auto, repo: r/big, revision: a, file: big.gguf, sha256: x,\n"
+        "        size: 9, layers: 40, alias: big, host: 127.0.0.1, port: 8080, context: 65536}\n"
+        "small_model: {repo: r/small, revision: b, file: small.gguf, sha256: y, size: 5,\n"
+        "              layers: 32, alias: small, port: 8081, context: 32768}\n")
+    main, small = L.load_server_config("main", cfg), L.load_server_config("small", cfg)
+    assert (main.name, main.port, main.file) == ("main", 8080, "big.gguf")
+    assert (small.name, small.port, small.file, small.runtime, small.host) == \
+        ("small", 8081, "small.gguf", "b1", "127.0.0.1")
+
+
+def test_each_server_keeps_its_own_state_files(state, monkeypatch):
+    small = L.ServerConfig(**{**state.__dict__, "name": "small", "port": 8081, "alias": "small"})
+    monkeypatch.setattr(L, "health", lambda cfg, timeout=2.0: "ours" if cfg.port in up else "down")
+    up = set()
+
+    def launcher(cmd, **kw):
+        port = int(cmd[cmd.index("--port") + 1])
+        up.add(port)
+        return SimpleNamespace(pid=port, poll=lambda: None)
+    L.start(state, log=lambda s: None, launcher=launcher, sleep=lambda s: None)
+    L.start(small, log=lambda s: None, launcher=launcher, sleep=lambda s: None)
+    assert json.loads(L.STATE.read_text())["pid"] == 8080
+    assert L.status(small)["running"]["pid"] == 8081
+    killed = []
+    monkeypatch.setattr(L, "_kill", killed.append)
+    monkeypatch.setattr(L, "_cmdline", lambda pid: f"llama-server -m m.gguf --port {pid}")
+    assert L.stop("small", log=lambda s: None) is True and killed == [8081]
+    assert json.loads(L.STATE.read_text())["pid"] == 8080  # the main server's record stays
+    assert L.status(small)["running"] is None
+
+
+def test_running_starts_only_the_named_server(state, monkeypatch):
+    from lynceus.agents import llm
+    small = L.ServerConfig(**{**state.__dict__, "name": "small", "port": 8081, "alias": "small"})
+    roles = {"investigate": llm.RoleConfig(model="big", base_url="http://127.0.0.1:8080/v1"),
+             "small": llm.RoleConfig(model="small", base_url="http://127.0.0.1:8081/v1")}
+    monkeypatch.setattr(llm, "load_roles", lambda path=None: roles)
+    monkeypatch.setattr(L, "health", lambda cfg, timeout=2.0: "down")
+    started, stopped = [], []
+    monkeypatch.setattr(L, "start", lambda cfg, log=print: started.append(cfg.port) or {"launched": True})
+    monkeypatch.setattr(L, "stop", lambda cfg="main", log=print: stopped.append(cfg) or True)
+    with L.running(small, log=lambda s: None) as cfg:
+        assert cfg.port == 8081
+    assert started == [8081] and [getattr(c, "name", c) for c in stopped] == ["small"]
+
+
+def test_the_small_role_points_at_the_pinned_small_server():
+    from lynceus.agents.llm import load_roles
+    small = L.load_server_config("small")
+    role = load_roles()["small"]
+    assert small.host == "127.0.0.1" and small.port == 8081
+    assert role.base_url == f"http://{small.host}:{small.port}/v1" and role.model == small.alias
+    assert len(small.revision) == 40 and len(small.sha256) == 64 and small.size > 0
+    assert small.file.endswith("Q4_K_M.gguf")

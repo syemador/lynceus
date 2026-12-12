@@ -5,10 +5,15 @@ llama.cpp server LYNCEUS runs on this machine (lynceus/localmodel.py); any other
 OpenAI-compatible endpoint is configured the same way. The `defaults` block applies to every
 role, and each entry under `agents` overrides it. The environment variable LYNCEUS_CONFIG
 points LYNCEUS at another config file.
+
+The role `small` names the second model server (localmodel.py, port 8081), which serves a dense
+model that fits an 8 GB GPU. It is not an agent of its own: under the small_model variant every
+agent of the chain runs on it, through on_model(), and keeps its own round limit.
 """
 from __future__ import annotations
 
 import copy
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +41,15 @@ class RoleConfig:
     context_tokens: int | None = None  # the server's context window; long chats are trimmed
     max_tool_chars: int = 12000        # longest tool result passed to the model
     timeout: float = 900.0             # seconds per request
+
+
+SMALL = "small"  # the role of the second model server in config.yaml
+
+
+def on_model(role: RoleConfig, model: RoleConfig) -> RoleConfig:
+    """A chain role's settings moved onto another model's role: the model, the endpoint, the
+    sampling and the context come from `model`; the round limit stays the chain role's."""
+    return dataclasses.replace(model, max_tool_rounds=role.max_tool_rounds)
 
 
 def config_path() -> Path:

@@ -93,6 +93,41 @@ def test_complete_gives_up_after_the_last_retry():
         C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None, retries=2, backoff=0)
 
 
+class _Reply:
+    """Answers every request with the same content and structured tool calls."""
+
+    def __init__(self, content="", calls=()):
+        tc = [SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=n, arguments=a))
+              for i, (n, a) in enumerate(calls)]
+        msg = SimpleNamespace(content=content, tool_calls=tc or None)
+        resp = SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: resp))
+
+
+ALERT = {"type": "function", "function": {"name": "get_alert", "parameters": {"type": "object"}}}
+HI = [{"role": "user", "content": "hi"}]
+
+
+def test_complete_marks_repaired_arguments_and_can_refuse_to_repair():
+    client = _Reply(calls=[("get_alert", '{"alert_id": "A-1",}'), ("get_alert", '{"alert_id": "A-2"}')])
+    calls = C.complete(client, LOCAL, HI, [ALERT]).tool_calls
+    assert [(c.arguments, c.repaired) for c in calls] == [({"alert_id": "A-1"}, True),
+                                                          ({"alert_id": "A-2"}, False)]
+    calls = C.complete(client, LOCAL, HI, [ALERT], repair=False).tool_calls
+    assert calls[0].arguments is None and "not valid JSON" in calls[0].error
+    assert (calls[1].arguments, calls[1].repaired) == ({"alert_id": "A-2"}, False)
+
+
+def test_text_tool_calls_count_as_repaired_only_when_the_request_sent_tools():
+    text = '<tool_call>{"name": "get_alert", "arguments": {"alert_id": "A-1"}}</tool_call>'
+    with_tools = C.complete(_Reply(text), LOCAL, HI, [ALERT]).tool_calls
+    assert [(c.name, c.arguments, c.repaired) for c in with_tools] == [("get_alert", {"alert_id": "A-1"}, True)]
+    in_prompt = C.complete(_Reply(text), LOCAL, HI, None).tool_calls  # tools described in the prompt
+    assert [(c.name, c.repaired) for c in in_prompt] == [("get_alert", False)]
+    refused = C.complete(_Reply(text), LOCAL, HI, [ALERT], repair=False)
+    assert refused.tool_calls == [] and refused.text_calls == 1
+
+
 def test_complete_trims_harder_when_the_server_reports_a_full_context():
     class _Full(_Capture):
         def _create(self, **kw):
