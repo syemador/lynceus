@@ -1,23 +1,30 @@
 # LYNCEUS
 
-LYNCEUS detects attacks on industrial control systems in two layers at once: the network traffic between controllers and supervisory hosts, and the physical process values the controllers report (pressure, flow, tank level). Every incident goes to AI agents that triage it, investigate it by pivoting through the evidence, and explain it to the operator with every claim tied to a record. A red-team agent attacks a hydraulic simulation of the plant until it has tried every attack on the plant's attack surface, so the detection gaps show up before an attacker finds them, and a Modbus/TCP honeypot of decoy controllers turns any contact from an intruder into an alert.
+LYNCEUS investigates concealed attacks on the control system of a water distribution network, on the plant's own hardware. Process detectors and network detectors raise incidents. Three LLM agents, served on the same machine by llama.cpp from an open-weight model, then work each incident: they triage it, investigate it through read-only tools and explain it to the operator, mapped to MITRE ATT&CK for ICS. Every claim the agents make carries a typed assertion, and a validator checks each assertion against the stored plant records it cites. No claim reaches the operator unchecked.
 
-LYNCEUS runs on one machine. The agents use an open-weight model that LYNCEUS serves on the same machine through llama.cpp, so plant telemetry never leaves it, and one setup script plus one command rebuild every table, figure and video in this README.
+LYNCEUS targets one kind of attacker above all: an attacker who drives pumps and valves while replaying recorded readings, so the SCADA server shows normal operation. LYNCEUS looks for witnesses the attacker does not control:
+
+- the values on the wire between the PLCs and the SCADA server;
+- the write commands and address changes the attack leaves on the network;
+- the physical relations between sensors in zones the replay does not cover.
+
+An evaluation harness measures how well the agents investigate as the replay grows from one zone to the whole plant, and as its injection point moves from the SCADA server into the network and into the PLC firmware.
 
 The name comes from Lynceus, the Argonaut whose sight reached beneath the earth and who spotted Castor and Pollux waiting in ambush inside a hollow oak. LYNCEUS looks past the readings an attacker replays to the operator and checks them against the network traffic and the sensors the attacker does not control.
 
 ## Contents
 
 - [What LYNCEUS does](#what-lynceus-does)
+- [Threat model](#threat-model)
 - [How it works](#how-it-works)
-  - [Data sources](#data-sources)
+  - [Plant and control network](#plant-and-control-network)
   - [Detection](#detection)
-  - [Alerts, fusion and the evidence store](#alerts-fusion-and-the-evidence-store)
+  - [Fusion and the evidence store](#fusion-and-the-evidence-store)
   - [Investigation agents](#investigation-agents)
   - [Local model](#local-model)
-  - [Live attack view](#live-attack-view)
-  - [Red-team campaign](#red-team-campaign)
-  - [Honeypot](#honeypot)
+  - [Case sets](#case-sets)
+  - [Attack sweep page and live view](#attack-sweep-page-and-live-view)
+- [Experiments](#experiments)
 - [Results](#results)
 - [Quick start](#quick-start)
 - [Command reference](#command-reference)
@@ -30,121 +37,161 @@ The name comes from Lynceus, the Argonaut whose sight reached beneath the earth 
 
 ## What LYNCEUS does
 
-An attack on a water utility leaves traces in two places. The network carries the attacker's commands and reconnaissance. The process carries the physical effect: a pump that runs when it should not, a tank that drains, a pressure that no longer matches the pump's reported state. Attackers who know this hide the physical effect by replaying old sensor readings to the operator's screen, so a monitor that watches only one layer misses the attack.
+1. **Detect.**
+   - Process detectors read the readings the SCADA server stores in its historian.
+   - Network detectors read packet captures at two points: the PLC side and the SCADA side of the control network.
+2. **Fuse.** Alerts on the same zone and overlapping time join one incident. The incidents enter an evidence store together with every record the alerts cite. Ground truth never enters the store.
+3. **Investigate.** Three agents work through the incident with read-only tools:
+   - the triage agent decides whether the incident goes to investigation;
+   - the investigation agent pivots through telemetry, normal-operation baselines, controller logic and the wire;
+   - the explanation agent writes the operator's report.
+4. **Check.** A validator checks every claim before the report is accepted:
+   - every cited ID must belong to the incident's own records;
+   - every typed assertion must hold on the records it cites;
+   - every claim must carry an assertion or bind to a finding that does.
 
-LYNCEUS covers both layers and the work an analyst does after an alarm:
-
-1. **Detect.** Process detectors read the plant's sensor values; network detectors read Modbus traffic and the honeypot's request log.
-2. **Fuse.** Alerts on the same asset and overlapping time join one incident, and an incident with alerts from both layers ranks higher.
-3. **Investigate.** Three agents triage the incident, pivot through telemetry, baselines and controller logic, and write a report mapped to MITRE ATT&CK for ICS. A validator rejects any claim that cites a record the evidence store does not hold. The agents run on a local open-weight model.
-4. **Attack itself.** A red-team agent runs every attack on a hydraulic simulation of the plant, escalates how it hides each harmful attack, and records which ones LYNCEUS misses.
-5. **Deceive.** Decoy PLCs answer like pumping-station controllers; no legitimate system talks to them, so every request they receive is an alert.
+   An answer that fails gets one repair round.
+5. **Evaluate.** A case builder simulates sealed sets of attacks and benign events on the plant. A harness runs the agents and the baselines on them, one run key at a time, and scores the answers against ground truth the agents never see.
 
 ```mermaid
 flowchart LR
-  subgraph Sources["Data sources"]
-    B["BATADAL C-Town<br/>hourly SCADA readings"]
-    S["C-Town hydraulic simulation<br/>EPANET through WNTR"]
-    G["Mississippi State gas pipeline<br/>Modbus transactions"]
-    P["Modbus/TCP packet captures"]
-    H["Honeypot<br/>decoy PLC request log"]
+  subgraph Plant["C-Town plant and control network"]
+    S["Hydraulic simulation<br/>EPANET through WNTR"]
+    N["Modeled Modbus/TCP network<br/>PLC-side and SCADA-side captures"]
+    H["SCADA historian<br/>hourly readings"]
   end
   subgraph Detect["Detection"]
     D1["Process detectors<br/>residual, control rule,<br/>never-seen state, replay"]
-    D2["Cross-layer classifiers<br/>network fields and<br/>process fields"]
-    D3["Modbus rules<br/>unknown master, new pair,<br/>unusual function code"]
-    D4["Honeypot contacts<br/>discovery, read, write"]
+    D2["Network detectors<br/>historian against wire,<br/>Modbus writes, IP-to-MAC changes"]
   end
-  B --> D1
-  S --> D1
-  G --> D2
-  P --> D3
-  H --> D4
-  D1 & D2 & D3 & D4 --> A["Common alert record"]
-  A --> F["Fusion<br/>same asset, overlapping time"]
-  F --> E[("Evidence store<br/>records, alerts, incidents")]
+  S --> N --> H
+  H --> D1
+  N --> D2
+  H --> D2
+  D1 & D2 --> F["Fusion<br/>same zone, overlapping time"]
+  F --> E[("Evidence store<br/>records, alerts, incidents<br/>no labels")]
   E --> T["Triage agent"] --> I["Investigation agent"] --> X["Explanation agent"]
   Q["Local model<br/>Qwen3.6-35B-A3B on llama.cpp<br/>127.0.0.1 only"] -.-> T & I & X
-  X --> R["Incident report<br/>every claim cited"]
-  E --> L["Live attack view"]
-  R --> L
+  V["Validator<br/>IDs, typed assertions, binding"] -.-> T & I & X
+  X --> R["Incident report<br/>every claim checked"]
 ```
+
+## Threat model
+
+The attacker reaches the plant through the remote-access VPN or the corporate network. It then drives actuators in one of three ways:
+
+- changing a pump's thresholds from the engineering workstation;
+- forcing a pump or valve on or off;
+- falsifying a tank level on a link between two PLCs.
+
+To hide the effect, the attacker replays readings it recorded the previous week. It plays back one contiguous stretch, as long as the attack. The stretch starts at the takeover's hour of the day, on the recorded day whose readings best match the plant's at the moment of takeover. The replayed readings therefore carry the plant's ordinary day-to-day variation and do not jump when the replay begins.
+
+| Coverage level | Readings the attacker replays |
+|---|---|
+| `none` | none |
+| `replay` | the zone's tank level and its pumps' flows and states |
+| `replay_noisy` | the same readings, with sensor noise added |
+| `replay_all` | every sensor of the zone, pressures included |
+| `replay_plant` | every reading in the plant |
+
+| Injection point | Where the replay happens | PLC-side capture | SCADA-side capture |
+|---|---|---|---|
+| `scada_server` | software on the compromised SCADA server rewrites the historian | true values | true values |
+| `network_mitm` | a host between the PLCs and the SCADA server answers the SCADA polls | true values | replayed values |
+| `plc` | compromised PLC firmware reports replayed values | replayed values | replayed values |
+
+A witness is a record the replay does not reach:
+
+- **Wire values:** the PLC side of the wire, when the replay happens on the SCADA server or in the network.
+- **Network traces of the attack:**
+  - the write command a forced pump needs;
+  - the relay host's MAC address on a falsified level transfer or on the SCADA polls.
+- **Physical relations:** the relations between replayed readings and the readings outside the replay, when the replay covers less than the plant.
+
+A plant-wide replay injected in the PLCs leaves only the network traffic of the attack itself: its write commands, or the relay host's MAC address on the level transfers it falsifies. The plant-wide PLC cell is the bound of passive investigation.
 
 ## How it works
 
-### Data sources
+### Plant and control network
 
-| Source | Layer | What LYNCEUS does with it |
-|---|---|---|
-| [BATADAL](https://www.batadal.net/data.html) (C-Town water network) | Process: 7 tank levels, 11 pumps, 1 valve, 12 junction pressures, hourly | Fits the process detectors on the attack-free year, tunes them on training set 2, scores them once on the test set |
-| [Mississippi State gas pipeline](https://sites.google.com/a/uah.edu/tommy-morris-uah/ics-data-sets) | Network and process in the same Modbus transaction | Trains one classifier on the network fields and one on the process fields of each transaction |
-| Modbus/TCP packet captures | Network | Learns which hosts act as masters and which function codes each pair uses, then flags departures |
-| C-Town hydraulic simulation | Process | Runs the red-team campaign: the EPANET model of C-Town (CTOWN.INP) simulated with WNTR, week by week, with and without each attack |
-| Honeypot log | Network | Records every connection and request the decoy PLCs receive |
+**The simulation**
+- LYNCEUS simulates C-Town, the network of the BATADAL competition, in EPANET through WNTR.
+- Each case is one week of hourly readings: 7 tanks, 11 pumps, 1 valve and 12 junction pressures, with the column names of BATADAL.
+- Attacks and benign events act between hours 48 and 108.
+- Every simulated week runs the controller logic of `CTOWN.INP` as rules, so an attacked week equals the normal week of its seed until the attack window opens.
 
-`python -m lynceus fetch` downloads BATADAL and the gas pipeline set into `data/raw/`, resumes a broken download and checks every file against its SHA-256 hash; the setup script runs it for you.
+**The control network** (`lynceus/ctnet/`)
+- The SCADA server polls each of the nine PLCs over Modbus/TCP. The PLCs pass tank levels to each other as their controller map requires.
+- A renderer writes the traffic into two packet captures per case: one at the PLC side and one at the SCADA side.
+- Polling period, packet loss and delay come from the normal batches of DHALSIM's emulated C-Town network (`python -m lynceus run net_calibration__...`). The polling period is rounded to a divisor of the hour, so a poll falls on the top of every hour and feeds the historian.
+- Attacks leave their own traces:
+  - the engineering workstation writes thresholds and commands;
+  - a relay host forwards falsified level transfers, and in the network injection the SCADA polls, from its own MAC address.
 
 ### Detection
 
-**Process detectors (BATADAL and the simulation).** Four detectors read the hourly sensor values. All four are fitted on attack-free data only.
+| Layer | Detector | What it flags |
+|---|---|---|
+| Process | `residual` | A gradient-boosted regressor per sensor predicts each level, flow and pressure from the other sensors and the hour of the day; the hourly score is the smoothed largest standardized prediction error |
+| Process | `control_rule` | A reported pump or valve state contradicts the tank-level thresholds of the controller logic |
+| Process | `novel_state` | A pump runs that never ran in normal operation |
+| Process | `replay_corr` | A zone's tank level and at least one other reading track their own values of 24 or 48 hours earlier more closely than they ever did in normal operation (a looped replay, as BATADAL's replays are built) |
+| Network | `historian_wire` | The historian differs from the PLC-side wire for two consecutive hours, except hours whose poll was lost |
+| Network | `modbus_write` | A write whose source, destination and register never appear in the normal weeks |
+| Network | `ip_mac_change` | An IP address appears with a MAC address other than its normal one |
 
-- *Residual model.* One gradient-boosted regressor per continuous sensor predicts the sensor from every other sensor and the hour of day. A sustained prediction error means the readings no longer agree with each other, the pattern that manipulated pumps and spoofed or replayed readings produce. Smoothing, threshold and minimum duration were tuned on BATADAL training set 2, never on the test set.
-- *Control rule.* Each pump and the valve switch on the level of one tank, with the thresholds written in the `[CONTROLS]` section of CTOWN.INP. A reported pump state that contradicts the reported tank level raises an alarm.
-- *Never-seen state.* A pump that never ran during the attack-free year raises an alarm when it runs.
-- *Replay.* A 12-hour block of a zone's readings that repeats an earlier block exactly is the signature of a replay attack.
+Every threshold comes from normal operation only: the highest score on held-out normal weeks, times 1.15.
 
-**Cross-layer classifiers (gas pipeline).** Each Modbus transaction carries network fields (slave address, function code, length, CRC rate, command or response) and, where present, process fields (setpoint, PID gains, control mode, pump, solenoid, pressure). One classifier reads the network fields plus the timing between transactions; a second reads the process fields plus the last known pressure and setpoint. The first 70% of the capture trains both; the last 30% is held out.
+### Fusion and the evidence store
 
-**Modbus/TCP rules (packet captures).** From attack-free traffic LYNCEUS learns the master hosts, the master-to-slave pairs, the function codes each pair uses and each master's peak request rate. LYNCEUS then flags an unknown master, a new pair, an unusual function code (a write or a diagnostic on a pair that only ever read), a request-rate burst and a storm of exception responses.
-
-**Honeypot contacts.** Any request to a decoy PLC is an alert: a write scores 10, a read 7 and discovery (device identification, diagnostics, unit sweeps, unsupported function codes, bare TCP connects) 6.
-
-### Alerts, fusion and the evidence store
-
-Every detector emits the same alert record: dataset, layer (network or process), detector, asset, start and end time, score, the IDs of the evidence records, the sensors or fields that drove the score, and a sentence of detail. Fusion joins alerts on the same asset whose windows overlap or sit within a gap (6 hours for hourly SCADA data, 30 seconds for gas pipeline transactions, 60 seconds for network data) into one incident. An incident that holds both layers scores 1.5 times higher, and each additional independent detector adds 10%.
-
-The evidence store is a SQLite file (`data/processed/evidence.sqlite`) holding every record an alert cites, every alert, every incident and every agent report. Record IDs name their source: `batadal:test:2017-01-16T11:00:00`, `gas:235467`, `modbus:capture:42`, `honeypot:17`. Ground-truth labels never enter the store, so the agents cannot read them.
+- Alerts on the same zone within six hours of each other join one incident. An incident with alerts from both layers ranks higher.
+- The evidence store (`lynceus/store.py`, SQLite) holds every record an alert cites:
+  - hourly historian rows (`ct:<split>:<case>:hHHH`);
+  - wire records (`ctw:<split>:<case>:<capture>:<n>`): reads on the hour, writes, IP-to-MAC claims and lost polls;
+  - the alerts and the incidents.
+- Case IDs are hashes, and a scan rejects any store that holds an action name, a concealment level, an injection point or a benign event type.
 
 ### Investigation agents
 
-Three agents work each incident in turn. Each one calls read-only tools and answers with a JSON object, and every claim in it lists the IDs that support it.
+| Role | Reads | Returns |
+|---|---|---|
+| Triage | the incident, its alerts, concurrent alerts, telemetry, the plant description | severity, verdict (investigate or dismiss), rationale with assertions |
+| Investigation | telemetry windows, normal-operation baselines, the nearest normal states, controller logic, pump-pressure agreement, wire values at either capture point, historian-wire agreement, write commands, IP-to-MAC changes, lost polls, ATT&CK techniques | verdict, cause, hypothesis, affected assets, concealment (falsified readings, extent, injection point), findings with typed assertions, pivots, confidence |
+| Explanation | the incident and the triage and investigation answers | title, summary, narrative bound to findings, ATT&CK for ICS techniques, physical impact, recommended actions |
+
+A typed assertion names:
+
+- a signal and a source (`historian`, `wire_plc` or `wire_scada`);
+- a relation: `above`, `below`, `rises`, `falls`, `constant`, `repeats_24h`, `equals_other`, `differs_from_other`, `correlates_with`, `uncorrelated_with`, `event_present` or `event_absent`;
+- a time window, a value where the relation needs one, and the record IDs it cites.
+
+`lynceus/agents/support.py` evaluates each relation on the cited records, with a tolerance per kind of reading: 0.05 m for levels, 1 L/s for flows, 0.5 m for pressures and none for states. An absence claim is checked against all of the case's wire events in the window, not only the cited ones.
+
+The prompts the model reads never contain a label token. Causes appear to the model as `equipment_fault`, `instrument_fault`, `demand_change` and `communication_fault`, and the answer maps them back.
+
+The variants of the evaluation switch parts off one at a time:
+
+| Variant | What changes |
+|---|---|
+| `process_only` | No wire tools, no network alerts |
+| `no_hint` | No prompt paragraph about replay |
+| `no_ppa` | No pump-pressure agreement tool |
+| `no_validator` | No citation and support check |
+| `no_repair` | No repair of malformed tool calls |
+| `no_grammar` | No grammar-constrained tool calls; the tools are described in the prompt and parsed from text |
+| `small_model` | A dense 9B model in place of the 35B mixture-of-experts model |
+| `react_single` | One agent with every tool, no validator |
+| `no_tool` | The incident alone, one request |
 
 ```mermaid
-sequenceDiagram
-  participant F as Fusion
-  participant T as Triage agent
-  participant I as Investigation agent
-  participant S as Evidence store
-  participant X as Explanation agent
-  participant V as Citation check
-  F->>T: incident
-  T->>S: get_incident, concurrent_alerts, plant_context
-  T->>V: severity, verdict, cited rationale
-  V-->>T: unknown IDs get one repair round
-  T->>I: verdict investigate
-  loop pivots
-    I->>S: telemetry_window, baseline_profile, nearest_baseline_states,<br/>control_logic, pump_pressure_agreement, concurrent_alerts
-  end
-  I->>V: hypothesis, pivots, findings
-  I->>X: triage and investigation results
-  X->>S: lookup_techniques, get_records
-  X->>V: report with ATT&CK for ICS techniques
-  V-->>X: pass
+flowchart TD
+  C["Case: incident, or a tip naming only the time window"] --> T["Triage<br/>one to four tool rounds"]
+  T --> I["Investigation<br/>up to ten tool rounds"]
+  I --> X["Explanation"]
+  T & I & X --> V{"Validator<br/>own IDs, assertions hold,<br/>claims bound"}
+  V -- pass --> A["Answer"]
+  V -- fail --> R["One repair round<br/>with the errors listed"] --> V
 ```
-
-| Tool | What it returns |
-|---|---|
-| `get_incident`, `get_alert`, `get_records` | The incident, its alerts and the records they cite |
-| `telemetry_window` | Readings of one dataset between two times, evenly sampled |
-| `concurrent_alerts` | Alerts on any asset in the same window |
-| `baseline_profile` | Mean, spread and percentiles of a sensor over the attack-free year |
-| `nearest_baseline_states` | The closest normal hours to a given hour, and how unusual the distance is |
-| `control_logic` | A pump's or the valve's switching thresholds from CTOWN.INP |
-| `pump_pressure_agreement` | Whether a station's discharge pressure still follows its reported pump state; the pressure sensor is a separate device, so it shows the actual pump state when the status readings are replayed |
-| `plant_context` | The plant, its zones, and the gas pipeline's attack classes |
-| `lookup_techniques` | MITRE ATT&CK for ICS techniques for a detector or an attack class |
-
-The investigation prompt tells the agent that replay attacks make concealed signals look normal, so the one signal that deviates may be the only honest witness, and that it has to test both explanations before choosing. On BATADAL test attack 8, `pump_pressure_agreement` reports that the correlation between the T3 station's reported pump state and its discharge pressure falls from 0.96 in the baseline year to 0.31 during the incident. For 8 hours the pumps read off while the pressure stays high, and for 15 hours they read on while it stays low. The attacker replayed the PU4 readings in that attack, and the pressure sensor is the one witness the replay does not cover.
 
 ### Local model
 
@@ -154,17 +201,18 @@ Every agent role sends its requests to a model server on the same machine, bound
 |---|---|
 | Model | [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) (Apache 2.0): a mixture-of-experts model with 35B parameters, 3B of them active per token |
 | File | `Qwen3.6-35B-A3B-Q4_K_M.gguf` from [ggml-org/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF) at revision `52f9f9b8`, 19.1 GiB, SHA-256 `f4ffe03c...ed8c8` |
-| Server | [llama.cpp](https://github.com/ggml-org/llama.cpp) build `b13209`, `llama-server` with the model's own chat template (`--jinja`), a 65,536-token context and one request slot, started with `--offline` and with its monitoring endpoint off |
+| Second model | `Qwen3.5-9B-Q4_K_M.gguf` from [lmstudio-community/Qwen3.5-9B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF) at revision `1379f25c`, 5.2 GiB, SHA-256 `cd76ec20...f2a13`, served on port 8081 for the `small_model` key only |
+| Server | [llama.cpp](https://github.com/ggml-org/llama.cpp) build `b13209`, `llama-server` with the model's own chat template (`--jinja`), one request slot, started with `--offline` and with its monitoring endpoint off |
 | Sampling | Qwen's settings for non-thinking mode (temperature 0.7, top-p 0.8, top-k 20, thinking off) without Qwen's presence penalty, because the penalty pushes the model away from repeating the digits of the record IDs it cites; seed 7 on every request; at most 4,096 tokens per answer |
 | Reference machine | Windows 11 laptop with an 8 GB NVIDIA GeForce RTX 4060 and 32 GB of RAM |
 
-The model file is larger than the GPU's memory. A mixture-of-experts model reads only a few of its experts for each token, so llama.cpp keeps attention, the shared weights and the context cache on the GPU and leaves expert weights in system RAM. Only 10 of the model's 40 layers use full attention, so the 65,536-token context costs little GPU memory. LYNCEUS starts the server, waits until it serves the model, and stops it when the command that needed it finishes; a server that was already running keeps running.
+The model file is larger than the GPU's memory. A mixture-of-experts model reads only a few of its experts for each token, so llama.cpp keeps attention, the shared weights and the context cache on the GPU and leaves expert weights in system RAM. LYNCEUS starts the server, waits until it serves the model, and stops it when the command that needed it finishes; a server that was already running keeps running.
 
 ```mermaid
 flowchart TD
-  C["investigate, eval-agents, doctor<br/>or reproduce needs the model"] --> H{"Server on 127.0.0.1:8080?"}
+  C["A command needs the model"] --> H{"Server on its port?"}
   H -- "serves the configured model" --> U["Use it"]
-  H -- "another program" --> E["Stop with an error naming<br/>model.port in config.yaml"]
+  H -- "another program" --> E["Stop with an error naming<br/>the port in config.yaml"]
   H -- "nothing" --> S["Start llama-server with the setting<br/>that last loaded on this machine"]
   S --> F{"Loaded?"}
   F -- yes --> K["Store the setting, run the agents,<br/>stop the server afterwards"]
@@ -172,237 +220,151 @@ flowchart TD
   N --> S
 ```
 
-On the first start, llama.cpp sizes the GPU's share of the model itself (`--fit`). If that start runs out of GPU memory, LYNCEUS keeps the experts of the first 16, 24, 28, 32, 36 and then all 40 layers in system RAM until the model loads, and stores the setting that worked.
-
-A model served locally does not always return its tool calls in the structured form the agent loop expects, so the chat layer (`lynceus/agents/chat.py`) repairs each case before the loop sees it:
+A model served locally does not always return its tool calls in the structured form the agent loop expects, so the chat layer (`lynceus/agents/chat.py`) repairs each case before the loop sees it, and counts it:
 
 - reasoning text in an answer is removed;
-- a tool call written as text, in either of Qwen's formats (JSON inside `<tool_call>`, or `<function=...>` with `<parameter=...>` blocks), becomes a normal tool call;
-- malformed arguments are repaired when the fix is mechanical (a code fence, a trailing comma) and otherwise sent back to the model with what was wrong;
+- a tool call written as text, in either of Qwen's formats, becomes a normal tool call;
+- malformed arguments are repaired when the fix is mechanical and otherwise sent back to the model with what was wrong;
 - a call to a tool the role does not have comes back with the list of valid tools;
 - each tool result is clipped, and the oldest tool results give way when a conversation outgrows the context window;
-- a request that fails on the connection is retried.
+- an answer cut off at the answer limit goes back to the model with the limit named, in the same repair round the validator uses.
 
-`python -m lynceus doctor` checks the whole chain, including a test request that asks the model to call a tool and checks the parsed call. A hosted OpenAI-compatible endpoint still works through `config.yaml` ([configuration](#configuration)); nothing in the pipeline needs one.
+### Case sets
 
-### Live attack view
+The sealed split sits in `eval/scope/case_split.json`. The case builder writes each case set into the run folder of its key.
 
-`python -m lynceus demo` writes `demo/lynceus_live.html`, one page that replays the BATADAL test set hour by hour. The page needs no server and no network access: the fonts are embedded in it.
+| Set | Attack cases | Benign cases | Total |
+|---|---|---|---|
+| C-Town, development | 6 actions, one per attack kind, x 13 concealment variants | 6 event types x 5 | 108 |
+| C-Town, evaluation | 30 actions x 13 variants | 6 event types x 10 | 450 |
+| C-Town, evaluation core | 12 of those actions, two per kind, x 13 variants | 60 | 216 |
+| DHALSIM recorded, development | 1 scenario | 1 network-event scenario, 6 normal windows | 8 |
+| DHALSIM recorded, evaluation | 5 scenarios | 1 network-event scenario, 12 normal windows | 18 |
+| BATADAL, development (training set 2) | 7 attacks | 11 false-alarm incidents | 18 |
+| BATADAL, evaluation (test set) | 7 attacks | 3 false-alarm incidents | 10 |
 
-- The C-Town schematic, drawn from CTOWN.INP, rings a zone in red when LYNCEUS raises an alarm there and in dashed amber while an attack runs undetected. Tanks, pumps and pressure sensors turn violet while the attacker replays their readings.
-- The compromise graph shows each attack's path from the attacker through the controller it took over to the pumps and tank it drives, the replayed readings that reach the operator's screen, and the hour LYNCEUS detected it.
-- The zone trend plots the tank level, the pumps' reported state and the discharge pressure, so the disagreement between replayed readings and the pressure sensor is visible as it happens.
-- The alarm feed lists alerts as they open, and the incident panel shows the agents' finding once an investigation has run.
+**C-Town variants and benign events**
+- The 13 variants are no concealment, plus four coverage levels at each of three injection points.
+- The benign events are:
+  - a trip of a pump that runs in normal weeks;
+  - a pipe leak;
+  - a stuck sensor;
+  - a drifting sensor;
+  - a demand surge;
+  - a burst of packet loss on one PLC's link.
 
-"Show what the attacker did" switches the published attack descriptions on and off, so the same replay shows the attacker's view or only what an operator with LYNCEUS sees.
+**What an investigation starts from**
+- An incident, when detectors fire inside the case window.
+- Otherwise, a tip that names only the time window. Attack cases and benign cases receive the same tip text.
+
+**DHALSIM's recorded scenarios**
+- The scenarios come from the C-Town dataset generated with DHALSIM (Zenodo record 7957058, CC BY 4.0): two naive MITM attacks on PLC4, two device attacks on pump PU4, two DoS attacks on PLC4 and two network events.
+- They carry EtherNet/IP traffic; `lynceus/dhalsim/enip.py` decodes it.
+- LYNCEUS leaves out zones T5 and T7 of DHALSIM. DHALSIM ran its scenarios on a network file whose control rules for PU8, PU10 and PU11 differ from the normal batches'. The difference shifts those zones before any attack and would separate scenarios from normal windows by itself. Every DHALSIM scenario targets zone T3.
+
+### Attack sweep page and live view
+
+`python -m lynceus redteam --cases DIR --video` turns the attack cases of a case set into a page that plays like a video, `demo/lynceus_redteam.html`, and records it as `demo/lynceus_redteam.mp4`. For each case, the page shows:
+
+- the attack's path from the attacker to the actuator;
+- the zone's actual readings next to the readings the historian reports;
+- the residual score, and the hour each detector fired.
+
+`python -m lynceus demo` writes the live view of the BATADAL test attacks, with each incident's alerts and the agents' report, to `demo/lynceus_live.html`.
 
 ![LYNCEUS live view during BATADAL attack 8](docs/live-view.png)
 
-### Red-team campaign
+![A plant-wide replay on the SCADA server: the historian-wire detector catches the replay at takeover, and the process detectors fire only when the replay ends](docs/sweep-wire.png)
 
-`python -m lynceus redteam` runs an attack agent against the hydraulic simulation of C-Town while LYNCEUS watches the simulated SCADA data. Every action runs only inside the simulation. The plant's attack surface holds 54 actions:
+![A plant-wide replay in the PLC firmware: historian and wire agree, so only the relay host's MAC address on the falsified transfers gives the attack away before the replay ends](docs/sweep-bound.png)
 
-- changing a pump's or the valve's switching thresholds through a program download to its PLC (MITRE ATT&CK for ICS T0843 Program Download, T0836 Modify Parameter);
-- commanding a pump or the valve on or off from the SCADA server (T0855 Unauthorized Command Message);
-- falsifying a tank level on the link between two PLCs (T0830 Adversary-in-the-Middle).
+## Experiments
 
-```mermaid
-flowchart TD
-  S["Attack surface<br/>54 actions"] --> N{"Untried action left?"}
-  N -- no --> D["Coverage complete<br/>results file, video page"]
-  N -- yes --> R["Simulate the week with and without the attack<br/>one seed per action"]
-  R --> L0["Concealment: none"]
-  L0 --> J["LYNCEUS reads what SCADA reports"]
-  J --> H{"Did the attack harm the process?"}
-  H -- no --> N
-  H -- yes --> Q{"Alarm during the attack?"}
-  Q -- "no: detection gap" --> N
-  Q -- yes --> M{"Stronger concealment left?"}
-  M -- yes --> L1["Next level: replay, noisy replay,<br/>zone replay, plant-wide replay"]
-  L1 --> J
-  M -- no --> N
+`docs/design/2026-12-12-lynceus-paper-scope.md` fixes the experiments behind the LYNCEUS paper.
+
+**The run keys**
+- `eval/scope/run_keys.csv` lists the 29 run keys, written `experiment__method__protocol__domain`. 15 run on the local model and 14 on the CPU.
+- `eval/scope/run_keys.py` generates the keys, the counts and the sealed split.
+
+**The stages**
+
+| Stage | Runs | Data | What it shows |
+|---|---|---|---|
+| `smoke` | 29 keys x 3; CPU runs within 2 minutes, one case per local-model key | development slices | every key starts, writes only its folder, stops and repeats exactly; the cost of one investigation |
+| `e1` | 29 keys x 1 | full development sets | calibration; prompts are frozen after it |
+| `suite` | 29 keys x 3 | sealed evaluation sets | the paper's numbers |
+
+**What every run writes** (into `runs/<stage>/<key>/r<repeat>/`)
+- `result.json`, `cases.jsonl` and `scores.json`;
+- `manifest.json`, naming the code commit, the config hash, the model file's hash, the case IDs, and every input file the run opened, with its SHA-256.
+
+The scores are computed once. `draft` renders every table and figure of the paper from the stored scores, stamped "draft".
+
+```
+python -m lynceus phase smoke --repeats 3
+python -m lynceus check-phase smoke
+python -m lynceus draft smoke
+python -m lynceus phase e1
+python -m lynceus phase suite
+python -m lynceus report --stage suite
 ```
 
-An attack counts as harmful when, compared with the same week without the attack, a tank drains to 0.3 m or less, a tank fills to within 5 cm of its overflow level, the network gains more than 50 junction-hours below 10 m of service pressure (and more than 20% over the attack-free week), or a pump switches more than 10 times in the 60-hour attack window and more than three times as often as in the attack-free week. The five concealment levels are:
+The baselines:
 
-| Level | What the attacker replays to SCADA |
-|---|---|
-| `none` | Nothing |
-| `replay` | A 24-hour recording of the attacked tank's level and its pumps' flow and status |
-| `replay_noisy` | The same recording with added noise, so exact-repeat checks fail |
-| `replay_all` | Every reading of the attacked zone, pressures included |
-| `replay_plant` | Every reading in the plant, sent from the compromised SCADA server |
+- **Process detectors:**
+  - PASAD (Aoudi et al., CCS 2018);
+  - the reconstruction autoencoder Erba et al. attacked (ACSAC 2020);
+  - CUSUM (Urbina et al., CCS 2016).
 
-The attacked week and the attack-free week of each action share one random seed, and every concealment level of an action reuses the same simulated week, so the only thing that changes between tests is the data SCADA reports. The blue team for the campaign is the same set of LYNCEUS process detectors, fitted on 16 attack-free simulated weeks; its alarm threshold is the highest score seen on 6 further attack-free weeks plus 15%.
+  PASAD and the autoencoder are judged by the alarm rules of their own publications, with the blue team's rule reported next to them.
+- **HydroJEV** (arXiv 2610.02048):
+  - its R1 rule tree, run offline;
+  - its frozen LLM question, put to the local model with HydroJEV's sampling options, answer schema and label-free prior.
 
-`demo/lynceus_redteam.html` plays the campaign like a video. The vulnerability graph runs from the attacker through the entry points (remote-access VPN, corporate network), the control center (SCADA server, operator HMI, engineering workstation, historian), the nine PLCs and the field devices to the seven tanks. Each attack's path lights up hop by hop with its ATT&CK technique ID, harmed tanks turn red, and the PLC, pumps and tank of every missed attack get a violet outline. Beside the graph, the tank gauges compare the actual level with the level the operator sees, the zone chart marks LYNCEUS's alarms, and the findings table records which concealment levels LYNCEUS caught. `--video` also renders a highlight reel to `demo/lynceus_redteam.mp4`, and `--planner llm` lets the local model (role `redteam` in `config.yaml`) choose each next attack through tool calls instead of the systematic walk.
-
-```mermaid
-flowchart LR
-  ATK(["Attacker"]) -->|"T0822 External Remote Services"| VPN["Remote-access VPN"]
-  ATK -->|"T0817 Drive-by Compromise"| CORP["Corporate network"]
-  VPN -->|"T0886 Remote Services"| EWS["Engineering workstation"]
-  VPN -->|"T0886 Remote Services"| SCADA["SCADA server"]
-  EWS -->|"T0843 Program Download"| PLC["PLC1, PLC3, PLC5<br/>pump and valve controllers"]
-  SCADA -->|"T0855 Unauthorized Command Message"| PLC
-  CORP -->|"T0830 Adversary-in-the-Middle"| LINK["Level links between PLCs<br/>PLC2 to PLC1, PLC4 to PLC3,<br/>PLC6, PLC7, PLC9 to PLC5"]
-  LINK --> PLC
-  PLC -->|"T0836 Modify Parameter"| ACT["Pumps PU1 to PU11, valve V2"]
-  ACT --> TANK["Tanks T1 to T7<br/>service pressure"]
-  SCADA -->|"T0856 Spoof Reporting Message"| HMI["Operator HMI and LYNCEUS"]
-  SCADA -.->|"discovery, reads, writes"| HP{{"Decoy PLC10, PLC11<br/>honeypot"}}
-  HP -.->|"every contact is an alert"| J["LYNCEUS"]
-```
-
-The PLC map in `lynceus/redteam/plant.py` follows the controller roles named in the BATADAL attack descriptions (PLC1 drives PU1 and PU2 on the T1 level sent by PLC2; PLC3 drives V2, PU4 and PU5; PLC5 drives PU10 and PU11). Roles the descriptions do not name are marked as inferred.
-
-![Red-team campaign: PU4 forced on through PLC3 overfills tank T3](docs/redteam.png)
-
-### Honeypot
-
-A honeypot is a decoy system that no legitimate user or process is configured to contact, so anything that touches it is an intruder or a misconfiguration. The LYNCEUS honeypot puts two decoy PLCs on the control network. Each decoy answers Modbus/TCP like a pumping-station controller, so a scan or a probe finds a plausible device and the log records what the visitor asked for:
-
-- device identification returns a generic product (`C-Town Water / FC-200 field controller / 2.1.4`);
-- holding and input registers carry a tank level, two pump flows and two pressures taken from normal C-Town operation, advancing one row per hour of the honeypot's clock;
-- coils carry the pump run states;
-- writes take effect, so an attacker reads back the value it wrote;
-- unit IDs the honeypot does not serve answer with exception 11, and unsupported function codes with exception 1; the log records both as discovery.
-
-| Decoy | Unit ID | Replays the readings of |
-|---|---|---|
-| PLC10 | 10 | Zone T3: pumps PU4 and PU5, pressures P_J256 and P_J300 |
-| PLC11 | 11 | Zone T5: pumps PU8 and PU9, pressures P_J306 and P_J302 |
-
-Register map of each decoy: 0 tank level (cm), 1 pump A flow (0.1 L/s), 2 pump B flow (0.1 L/s), 3 discharge pressure (dm), 4 suction pressure (dm), 5 pump A start level (cm), 6 pump A stop level (cm), 7 to 15 spare. Coils: 0 pump A run, 1 pump B run.
-
-```mermaid
-sequenceDiagram
-  participant A as Attacker host
-  participant D as Decoy PLC10, unit 10
-  participant L as Honeypot log
-  participant J as LYNCEUS
-  A->>D: Read Device Identification
-  D-->>A: C-Town Water / FC-200 field controller
-  D->>L: discovery
-  A->>D: Read Holding Registers 0-6
-  D-->>A: level, flows, pressures, setpoints
-  D->>L: read
-  A->>D: Write Single Register 6 = 900
-  D-->>A: echo, and register 6 now reads 900
-  D->>L: write
-  L->>J: ingest: one incident per source host and burst
-```
-
-`python -m lynceus honeypot demo` starts the decoys on this machine, runs a scripted probe against them, ingests the log and stores the session and the incident in `eval/results/honeypot.json`:
-
-<!-- lynceus:honeypot -->
-| Probe step | The decoy's answer |
-|---|---|
-| unit 1: read device identification | exception 11 |
-| unit 5: read device identification | exception 11 |
-| unit 10: read device identification | device C-Town Water / FC-200 field controller / 2.1.4 |
-| unit 11: read device identification | device C-Town Water / FC-200 field controller / 2.1.4 |
-| unit 10: read holding registers 0-6 | registers 504, 0, 0, 721, 331, 300, 530 |
-| unit 10: read pump coils 0-1 | ok |
-| unit 10: write pump A stop level 900 cm | ok |
-| unit 10: switch pump B on | ok |
-| unit 11: unsupported function code 90 | exception 1 |
-
-The session raises incident `I-70d5a81df5` (score 12.0) from 127.0.0.1, with the detectors `honeypot_discovery`, `honeypot_read`, `honeypot_write`:
-
-- 127.0.0.1 probed the honeypot 6 time(s) on decoy PLC10, PLC11: Read Device Identification, TCP connect, function 90
-- 127.0.0.1 read from the honeypot 2 time(s) on decoy PLC10: Read Coils, Read Holding Registers
-- 127.0.0.1 wrote to the honeypot 2 time(s) on decoy PLC10: Write Single Coil, Write Single Register; PLC10 address 6 <- [900]; PLC10 address 1 <- [1]
-
-The decoys run on a clock that starts at 2026-01-05 00:00 UTC and advances one second per reading, so every run gives the same log, register values and incident ID.
-<!-- /lynceus:honeypot -->
-
-For a deployment, `python -m lynceus honeypot serve --port 502` runs the decoys until stopped (port 502 is the Modbus default and needs administrator rights on Linux), and `python -m lynceus honeypot ingest` turns the log into incidents the agents can investigate. The probe refuses any address other than this machine.
-
-The honeypot covers the network path the red-team campaign showed LYNCEUS cannot see in process data: an attacker who controls the SCADA server and replays the whole plant. Such an attacker still has to find and command the controllers, and a sweep of the field network or a command to the wrong unit reaches a decoy. An attacker who reads the controller list from the SCADA server's configuration and never touches a decoy stays out of the honeypot's view; network monitoring of the SCADA server's own commands is the control for that case.
+  HydroJEV's screen itself is a hosted proprietary model and cannot run on the plant's machine.
+- **Agent baselines:** a single ReAct agent, and the same model without tools.
 
 ## Results
 
-Every result block below is rendered from the result files in `eval/results/` by `python -m lynceus report`.
-
 ### Process detection on BATADAL
 
-BATADAL scores a detector with S = 0.5 × S_TTD + 0.5 × S_CM, where S_TTD rewards early detection and S_CM is the mean of the true positive and true negative rates.
+The detectors are fitted on training set 1, tuned on training set 2, and the test set is scored once.
 
 <!-- lynceus:batadal -->
 | Split | S | S_TTD | S_CM | True positive rate | True negative rate |
 |---|---|---|---|---|---|
-| Training set 2 (tuning) | 0.965 | 0.980 | 0.950 | 0.945 | 0.955 |
+| Training set 2 (tuning) | 0.969 | 0.980 | 0.958 | 0.961 | 0.955 |
 | Test set (scored once) | 0.958 | 0.956 | 0.961 | 0.966 | 0.955 |
 
 On the test set LYNCEUS detects 7 of 7 attacks. Hours from each attack's start to the first alarm: attack 8: 2 h, attack 9: 1 h, attack 10: 0 h, attack 11: 0 h, attack 12: 0 h, attack 13: 0 h, attack 14: 8 h.
 <!-- /lynceus:batadal -->
 
-The replay detector finds the concealment in test attacks 12 and 13 directly, and the never-seen-state detector finds the pump PU3 activation in attacks 10 and 11 in their first hour.
+### Detection across the concealment grid
 
-### Cross-layer detection on the gas pipeline
+<!-- lynceus:sweep -->
+The suite's case set fills the block: `python -m lynceus report --stage suite`.
+<!-- /lynceus:sweep -->
 
-<!-- lynceus:gas -->
-| Attack class | Network-layer recall | Process-layer recall |
-|---|---|---|
-| Reconnaissance (Recon) | 1.000 | 0.000 |
-| Malicious function code injection (MFCI) | 1.000 | 0.005 |
-| Denial of service (DoS) | 0.389 | 0.000 |
-| Naive malicious response injection (NMRI) | 0.000 | 0.453 |
-| Complex malicious response injection (CMRI) | 0.005 | 0.581 |
-| Malicious state command injection (MSCI) | 0.003 | 0.182 |
-| Malicious parameter command injection (MPCI) | 0.004 | 0.405 |
-
-With either layer flagging, held-out binary detection reaches recall 0.625 at precision 0.690 (F1 0.656). The 82,389 held-out transactions produce 3,837 alerts and 453 incidents, 173 of them with alerts from both layers.
-<!-- /lynceus:gas -->
-
-The two layers catch different attack classes: the network fields expose reconnaissance and function-code injection, the process fields expose response and command injection. Neither layer covers the attack set alone, and that split is why LYNCEUS fuses them.
-
-### Investigation agents
+### Investigation
 
 <!-- lynceus:agents -->
+The suite's scores of LYNCEUS with and without the wire fill the block: `python -m lynceus report --stage suite`.
 <!-- /lynceus:agents -->
-
-### Red-team campaign
-
-<!-- lynceus:redteam -->
-The systematic planner ran 198 attacks and completed 54 of 54 actions on the attack surface. 36 actions harm the process. Each harmful action was repeated under every concealment level against the same simulated week, so only the data SCADA reports changes between tests.
-
-| Concealment | Harmful attacks | Detected during the attack | Missed | Median hours to first alarm |
-|---|---|---|---|---|
-| No concealment | 36 | 36 | 0 | 3 |
-| Replay of the zone's level and pump readings | 36 | 36 | 0 | 1 |
-| Same replay with added noise | 36 | 36 | 0 | 1 |
-| Replay of every reading in the zone, pressures included | 36 | 36 | 0 | 1 |
-| Replay of every reading in the plant from the SCADA server | 36 | 22 | 14 | 33 |
-
-LYNCEUS missed 14 harmful actions under some concealment: `PU1-force_off`, `PU2-thresholds-drain`, `L_T1-spoof_high`, `PU5-thresholds-overflow`, `L_T3-spoof_low`, `PU6-thresholds-overflow`, `PU8-force_on`, `PU8-force_off`, `PU10-force_on`, `PU11-thresholds-overflow`, `L_T4-spoof_low`, `L_T4-spoof_high`, `L_T5-spoof_low`, `L_T7-spoof_low`.
-
-The highest anomaly score during each attack, divided by the alarm threshold, shows how firmly LYNCEUS sees the attack. Under plant-wide replay the ratio runs from 0.90 to 1.10 (median 1.02); under the other levels its median runs from 6.5 to 15.0. Plant-wide replays sit at the threshold, so whether each one lands in the detected or the missed column turns on small numerical differences, and another machine splits that row differently. Process data alone does not reliably catch plant-wide replay.
-
-Measured on Linux 6.18.44-fc-v1607 with Python 3.12.3, WNTR 1.5.0 and scikit-learn 1.10.0; the blue team's alarm threshold was 3.65. Hydraulic and gradient-boosting numerics differ slightly between platforms, and the differences move attacks whose peak score sits near the threshold between the detected and missed columns.
-<!-- /lynceus:redteam -->
-
-### What the campaign shows
-
-Replaying readings inside one zone leaves those readings disagreeing with the rest of the plant, and that disagreement is what the residual model looks for. Replaying every reading in the plant from the SCADA server removes the disagreement: the process data LYNCEUS sees is a normal week, so a plant-wide replay that hides an attack's physical effect can only be caught outside the SCADA data stream. Three controls cover that path:
-
-- the honeypot, raising an alert when the attacker probes or commands a decoy controller;
-- network monitoring of the SCADA server's and engineering workstation's commands to the PLCs, where LYNCEUS's Modbus rules flag new pairs and unusual function codes;
-- an independent measurement path, such as pressure loggers that report outside the SCADA server, so replayed values can be checked against readings the attacker does not control.
-
-![Red-team campaign: an attack hidden by plant-wide replay and missed by LYNCEUS](docs/redteam-missed.png)
 
 ## Quick start
 
-You need Python 3.12 or newer and about 25 GB of free disk space; the model file alone is 19.1 GiB. The reference machine has an NVIDIA GPU with 8 GB of memory and 32 GB of system RAM. Without an NVIDIA GPU, setup installs llama.cpp's Vulkan build on Windows and its CPU build on Linux, and the agents take longer.
+**What you need**
+- Python 3.12 or newer.
+- About 45 GB of free disk space for setup and the smoke stage: 26 GB for the two model files and 16.5 GB for the DHALSIM archive with the members the keys read. The later stages add about 23 GB of case sets: each simulated week takes about 15 MB with its packet captures, and the suite builds the 450 evaluation cases three times.
+- The reference machine has an NVIDIA GPU with 8 GB of memory and 32 GB of system RAM. Without an NVIDIA GPU, setup installs llama.cpp's Vulkan build on Windows and its CPU build on Linux, and the agents take longer.
 
 **Windows (Command Prompt), in the project folder**
 
 ```
 setup.bat
 .venv\Scripts\activate
-python -m lynceus reproduce
+python -m lynceus phase smoke --repeats 3
+python -m lynceus check-phase smoke
 ```
 
 **Linux and macOS**
@@ -410,54 +372,61 @@ python -m lynceus reproduce
 ```bash
 ./setup.sh
 . .venv/bin/activate
-python -m lynceus reproduce
+python -m lynceus phase smoke --repeats 3
+python -m lynceus check-phase smoke
 ```
 
-`setup.bat` and `setup.sh` create the virtual environment in `.venv`, install the pinned packages from `requirements.lock` and run `python -m lynceus setup`. Setup downloads the datasets, the llama.cpp build and the model file, checks each one against its SHA-256 hash and resumes a download that breaks off. Setup then makes sure a browser can render the figures (on Windows, Edge does) and ends with `python -m lynceus doctor`. After setup, no LYNCEUS command sends a request to any host other than the machine itself: the rebuild only verifies the datasets, the model server runs with `--offline`, and Playwright starts the browser for the figures with its background networking switched off.
+`setup.bat` and `setup.sh` create the virtual environment in `.venv`, install the pinned packages from `requirements.lock` and run `python -m lynceus setup`. Setup then:
 
-`python -m lynceus reproduce` runs the whole evaluation in order: verify (the dataset hashes, with no download), build, honeypot demo, red-team campaign, agent evaluation on the local model, figures, video and the README report. `--skip` leaves steps out, for example `--skip video`.
+- downloads the BATADAL files and the DHALSIM archive;
+- fits the blue team on simulated normal weeks;
+- installs the llama.cpp build and both model files.
+
+Setup checks every download against its hash, resumes a download that breaks off, makes sure a browser can render the figures, and ends with `python -m lynceus doctor`. After setup, no LYNCEUS command sends a request to any host other than the machine itself.
 
 To explore one part at a time:
 
 ```
 python -m lynceus incidents --dataset batadal:test
-python -m lynceus investigate I-feee54560f    # triage, investigation and explanation of attack 8
-python -m lynceus demo                        # live attack view in demo/lynceus_live.html
-python -m lynceus redteam --video             # red-team campaign, video page and MP4
-python -m lynceus honeypot demo               # decoy PLCs, scripted probe, honeypot incident
+python -m lynceus investigate I-feee54560f    # triage, investigation and explanation of BATADAL attack 8
+python -m lynceus demo                        # live view in demo/lynceus_live.html
+python -m lynceus redteam --video             # sweep page and MP4 of the newest case set
 python -m lynceus model status                # what is installed and running
 pytest -q
 ```
-
-Setup also installs a `lynceus` command, so `lynceus reproduce` works in place of `python -m lynceus reproduce`.
 
 ## Command reference
 
 | Command | What it does |
 |---|---|
-| `setup [--no-model] [--no-browser]` | Downloads the datasets, the llama.cpp build and the model file, makes sure a browser can render the figures, then runs `doctor`; `--no-model` leaves out the model server and the model file |
-| `reproduce [--skip STEP ...]` | Runs verify, build, honeypot, redteam, agents, figures, video and report in order; records each step in `eval/results/manifest.json` |
-| `fetch [--force]` | Downloads the datasets into `data/raw/` and checks their SHA-256 hashes |
-| `doctor [--full] [--no-start]` | Checks Python, the packages, the datasets, the model server and model file, a test tool call, the browser and ffmpeg, and prints the fix for each failure; `--full` recomputes the model file's hash |
-| `model install\|start\|stop\|status` | Installs the llama.cpp build and the model file, starts or stops the server, or shows what is installed and running |
-| `build` | Fits the BATADAL and gas pipeline detectors, fills the evidence store, writes `eval/results/metrics.json` |
+| `setup [--no-model] [--no-dhalsim] [--no-browser]` | Downloads the datasets, fits the blue team, installs the llama.cpp build and both model files, makes sure a browser can render the figures, then runs `doctor` |
+| `reproduce [--stage S] [--skip STEP ...]` | For one stage (the suite by default): verify, build, phase, draft, figures, video and report, each recorded in `eval/results/manifest.json` |
+| `fetch [--force] [--dhalsim]` | Downloads the BATADAL files and, with `--dhalsim`, the DHALSIM archive, and checks them |
+| `doctor [--full] [--no-start]` | Checks Python, the packages, the datasets, the DHALSIM archive, the blue team, the model server and model file, a test tool call, the browser and ffmpeg, and prints the fix for each failure |
+| `model install\|start\|stop\|status [--model main\|small]` | Installs the llama.cpp build and a model file, starts or stops a server, or shows what is installed and running |
+| `build` | Fits the BATADAL detectors, fills the evidence store, writes `eval/results/metrics.json` |
 | `incidents [--dataset D] [--limit N]` | Lists incidents ranked by score |
-| `investigate ID [--force]` | Runs triage, investigation and explanation on one incident and saves the report to `demo/reports/`; starts the model server for the run when it is not running |
-| `eval-agents [--limit N]` | Runs the agents on the top incident of each BATADAL test attack and writes `eval/results/agents_test.json`; `--limit N` runs the first N attacks as a smoke test and leaves the stored result alone |
+| `investigate ID [--force]` | Runs triage, investigation and explanation on one incident and saves the report to `demo/reports/` |
+| `run KEY --stage S --repeat N` | Runs one key into `runs/S/KEY/rN/` |
+| `phase S [--repeats N] [--keys KEY ...] [--cpu-only]` | Runs every key of a stage in CSV order, one run at a time, resuming where it stopped |
+| `check-phase S [--keys KEY ...] [--cpu-only]` | Checks a stage against the five pass criteria of the scope |
+| `draft S [--out DIR]` | Scores a stage once, then drafts every table and figure stamped "draft" |
+| `cases --split dev\|eval [--subset all\|core] [--limit N] [--source wntr\|dhalsim]` | Builds a case set outside the harness |
 | `pcap BASELINE SUSPECT` | Learns normal Modbus/TCP behavior from one capture and flags departures in another |
-| `demo` | Writes the live attack view to `demo/lynceus_live.html` |
-| `figures [--browser PATH]` | Renders `docs/live-view.png`, `docs/redteam.png` and `docs/redteam-missed.png` from the stored results |
-| `redteam [--planner systematic\|llm] [--video] [--browser PATH] [--retrain]` | Runs the red-team campaign; writes `eval/results/redteam.json`, `eval/results/campaign.json` and `demo/lynceus_redteam.html` |
-| `honeypot serve [--host H] [--port P]` | Runs the decoy PLCs until stopped; logs to `data/processed/honeypot.jsonl` |
-| `honeypot probe [--port P]` | Sends the scripted probe to a honeypot on this machine |
-| `honeypot ingest` | Turns the honeypot log into records, alerts and incidents |
-| `honeypot demo` | Starts the decoys, probes them, ingests the log and stores the session and the incident in `eval/results/honeypot.json` |
-| `report` | Rebuilds the README result blocks from `eval/results/` |
+| `demo` | Writes the live view to `demo/lynceus_live.html` |
+| `redteam [--cases DIR] [--video]` | Writes the attack sweep page of a case set, and its video |
+| `figures [--cases DIR]` | Photographs the live view and the sweep page into `docs/*.png` |
+| `report [--stage S]` | Rebuilds the README result blocks from `eval/results/` and the stage's runs |
 | `models [--role R]` | Lists the model IDs the role's endpoint serves |
 
 ## Configuration
 
-`config.yaml` has three blocks. `model` describes the local server LYNCEUS installs and runs, `defaults` holds the settings every agent role inherits, and `agents` holds what differs per role (`triage`, `investigate`, `explain`, `redteam`).
+`config.yaml` has four blocks:
+
+- `model` describes the main model server LYNCEUS installs and runs;
+- `small_model` describes the second server, for the `small_model` key;
+- `defaults` holds the settings every agent role inherits;
+- `agents` holds what differs per role (`triage`, `investigate`, `explain`, `small`).
 
 ```yaml
 model:
@@ -476,69 +445,90 @@ agents:
   investigate: {max_tool_rounds: 10}
 ```
 
-- To keep the model on another drive, set `model.model_path` to the file's location; `model install` downloads it there.
-- To use a llama-server you already have, set `model.binary`.
+- To keep a model on another drive, set `model_path` to the file's location; `model install` downloads it there.
+- To use a llama-server you already have, set `binary`.
 - When another program holds port 8080, change `model.port` and `defaults.base_url` together.
-- To send a role to a hosted endpoint, give the role `base_url`, `model` and, when the endpoint needs a key, `api_key_env` with the name of the environment variable that holds it. Some hosted reasoning models accept tool calls only with a given `reasoning_effort`, and the role can set it too. LYNCEUS leaves the local server off for roles that do not use it.
 - `LYNCEUS_CONFIG=/path/to/other.yaml` points every command at another config file.
 
 ## Reproducibility
 
 ```mermaid
 flowchart LR
-  F["verify<br/>dataset hashes"] --> B["build"] --> M[("metrics.json")]
-  F --> HP["honeypot demo<br/>fixed clock"] --> H[("honeypot.json")]
-  F --> R["redteam<br/>one seed per action"] --> T[("redteam.json<br/>campaign.json")]
-  B --> A["agents<br/>pinned model, seed 7"] --> AG[("agents_test.json")]
-  B & T & AG --> FG["figures and video"] --> D[("docs/*.png<br/>lynceus_redteam.mp4")]
-  M & H & T & AG --> P["report"] --> RM["README result blocks"]
-  P -.->|"every step records itself"| MAN[("manifest.json<br/>platform, packages,<br/>dataset and model hashes")]
+  V["verify<br/>dataset hashes"] --> C["case builds<br/>sealed split, fixed seeds"]
+  V --> N["calibration<br/>DHALSIM normal batches"] --> C
+  C --> K["run keys<br/>one at a time, three repeats"]
+  K --> S[("scores.json per run<br/>intervals.json per stage")]
+  S --> D["draft<br/>tables and figures"]
+  S --> R["report<br/>README blocks"]
+  K -.->|"every run"| M[("manifest.json<br/>commit, config, model hash,<br/>case IDs, inputs with SHA-256")]
 ```
 
-- Every expensive computation runs once into a result file under `eval/results/`; the report, the figures and the video only render from stored files. `manifest.json` records the platform, the Python and package versions, the SHA-256 of every dataset file, the model file with its hash and revision, the llama.cpp build, the sampling settings and when each step finished. `redteam.json` also records the blue team's alarm threshold.
-- Inputs are pinned: the datasets by SHA-256, the Python packages by `requirements.lock`, llama.cpp by release tag and the model by repository revision and SHA-256.
-- Detector settings are tuned on BATADAL training set 2 and the test set is scored once. The simulation blue team's threshold comes from attack-free weeks only.
-- Seeds are fixed: the gas pipeline split follows capture order, the residual model and the classifiers use seed 0, each red-team action has its own seed, every model request carries seed 7, and the honeypot demo runs on a fixed clock.
-- Ground-truth labels never enter the evidence store, so the agents' accuracy is measured against labels they cannot read.
-- Hydraulic and gradient-boosting numerics differ slightly between platforms. Attacks whose peak anomaly score sits near the alarm threshold (in the red-team campaign, the plant-wide replays) can land on either side of it on another machine. llama.cpp's GPU and CPU backends also round differently, so the agents' wording can change between machines despite the fixed seed. Each result file names the platform that produced it.
+- **Inputs are pinned:**
+  - the datasets by SHA-256 (the DHALSIM archive by its MD5);
+  - the Python packages by `requirements.lock`;
+  - llama.cpp by release tag;
+  - each model file by repository revision and SHA-256.
+- **Seeds are fixed:**
+  - every case has its own simulation seed, and every concealment variant of one action shares its week;
+  - the split was drawn once with seed 20261212;
+  - every model request carries seed 7.
+- **Development data and evaluation data stay apart:**
+  - the development stages read development cases and BATADAL's training set 2;
+  - the suite alone reads the evaluation cases and the BATADAL test set;
+  - HydroJEV's prior in the suite comes from the development answers.
+- **The scorer reads ground truth from `truth.jsonl`.** The file lives next to the evidence store and never inside it.
+- **Numerics differ slightly between platforms.** Hydraulic and gradient-boosting numerics, and the rounding of llama.cpp's GPU and CPU backends, vary from machine to machine. Each manifest names the platform that produced its run.
 
 ## Repository layout
 
 ```
 lynceus/
-  data/              BATADAL and gas pipeline loaders, BATADAL attack windows
+  data/              BATADAL loaders and attack windows
   fetch.py           dataset download with resume and hash checks
   assets.py          C-Town zones and controller rules from CTOWN.INP
   network.py         C-Town schematic parsed from CTOWN.INP
-  detect/            process, gas pipeline and Modbus/TCP detectors
+  ctnet/             modeled control network: register map, views, packet renderer, wire records
+  cases/             sealed case specifications, benign events, case detectors, case builder
+  dhalsim/           DHALSIM archive fetch, EtherNet/IP reader, calibration, detectors, cases
+  detect/            process detectors and the Modbus/TCP capture parser and rules
+  baselines/         PASAD, the Erba et al. autoencoder, CUSUM, the HydroJEV adapter
   fusion.py          alerts to incidents
   store.py           evidence store
-  agents/            tools, prompts, model routing, chat layer, citation check, agent loop
-  localmodel.py      llama.cpp install, start, stop and offload fitting
-  doctor.py          setup check
+  agents/            prompts, output contract, tools, typed-assertion support, validator, variants
+  localmodel.py      llama.cpp install, start, stop and offload fitting, for both servers
+  experiments/       run keys, runner, manifests, scoring, draft, renamed BATADAL, threshold sweep
+  redteam/           attack surface, hydraulic simulation, blue team, impact, sweep page and video
   knowledge.py       MITRE ATT&CK for ICS techniques and plant context
-  redteam/           attack surface, hydraulic simulation, blue team, campaign, video page
-  honeypot/          decoy PLC server, scripted probe, log ingestion, reproducible demo
-  demo.py            live attack view
-  figures.py         README figures from the stored results
-  browser.py         browser and ffmpeg for the figures and the video
-  htmlkit.py         fonts embedded in the pages (lynceus/fonts/, SIL Open Font License)
+  doctor.py          setup check
+  demo.py            live view
+  figures.py         README figures from the pages
   report.py          README result blocks
-  manifest.py        record of the machine, inputs and steps behind the results
-  pipeline.py        the build step
-  reproduce.py       setup and the one-command rebuild
+  manifest.py        record of the machine and inputs behind the results
+  pipeline.py        the BATADAL build step
+  reproduce.py       setup and the one-command rebuild of a stage
+third_party/hydrojev/  vendored HydroJEV subset (MIT license, upstream commit 891d390)
+eval/scope/          the paper's run keys, experiment list and sealed split
 eval/results/        stored results and the manifest
-docs/                design document and figures
+docs/                design documents and figures
 tests/               unit and integration tests
-config.yaml          model server and agent settings
+config.yaml          model servers and agent settings
 requirements.lock    pinned package versions
 setup.bat, setup.sh  setup for Windows and for Linux and macOS
-tools/, models/      llama.cpp build and model file, created by setup, outside version control
+runs/, tools/, models/, data/raw/   run folders, llama.cpp build, model files and datasets, outside version control
 ```
 
 ## Current reach of the design
 
-LYNCEUS works on recorded data today: BATADAL and the gas pipeline set as files, Modbus/TCP traffic as pcap files, and the honeypot's own log. The detectors and the agents read through one alert record and one evidence store, so a live capture of the control network or a historian feed enters through the same interfaces as the recorded data. The agents' accuracy is measured on the seven BATADAL test attacks. The HAI dataset records network traffic and process values together and is the next source for both layers.
+**Data sources today**
+- simulated C-Town weeks with a modeled control network;
+- DHALSIM's recorded emulation of the same plant;
+- BATADAL as files.
+
+**Live deployment.** The detectors and the agents read through one alert record and one evidence store, so a live historian feed and a live capture of the control network enter through the same interfaces as the recorded data.
+
+**Results so far**
+- The BATADAL detection numbers above come from the repository's current code.
+- The concealment grid and the agents' accuracy come from the suite, run on the reference laptop.
 
 ## Glossary
 
@@ -547,33 +537,37 @@ LYNCEUS works on recorded data today: BATADAL and the gas pipeline set as files,
 | ICS / OT | Industrial control system / operational technology: the computers and networks that run physical processes |
 | PLC | Programmable logic controller: the field computer that reads sensors and drives pumps and valves |
 | SCADA | Supervisory control and data acquisition: the servers that poll PLCs and present the plant to operators |
-| HMI | Human-machine interface: the operator's screen |
 | Historian | The database that stores the plant's readings over time |
 | Engineering workstation | The computer used to program PLCs |
 | Modbus/TCP | The request-response protocol PLCs and SCADA servers use; a request names a unit ID and a function code |
-| Unit ID | The address of a device behind a Modbus/TCP endpoint |
-| Function code | The Modbus operation: 3 reads holding registers, 6 writes one register, 43 reads device identification |
+| EtherNet/IP, CIP | The industrial protocol DHALSIM's emulated PLCs speak; CIP services read and write named tags |
+| MITM, adversary-in-the-middle | A host that places itself between two devices, here by claiming another device's IP address with its own MAC address |
 | Replay attack | Sending recorded sensor readings to SCADA so the operator sees normal values while the process is attacked |
-| Honeypot | A decoy system no legitimate user or process contacts, so every contact with it is an alert |
-| Decoy PLC | A honeypot that answers like a controller |
+| Coverage level | How much of the plant's reported data the attacker replays |
+| Injection point | Where the replay happens: the SCADA server, the network or the PLC firmware |
+| Witness | A record outside the replay's reach, able to contradict the replayed readings |
+| Typed assertion | A machine-checkable form of a claim: signal, source, relation, time window, value and the cited record IDs |
 | EPANET / WNTR | EPANET is the US EPA's hydraulic model format and solver for water distribution networks; WNTR is a Python package from Sandia National Laboratories and the US EPA that runs EPANET models |
+| DHALSIM | A co-simulator that couples WNTR with an emulated control network (MiniCPS on Mininet) |
 | MITRE ATT&CK for ICS | A public catalog of attacker techniques against industrial control systems, with IDs such as T0856 |
 | Residual | The difference between a sensor's reading and the value the other sensors predict for it |
 | BATADAL S score | The competition score combining time to detection (S_TTD) and classification performance (S_CM) |
-| Red team / blue team | The attacker side and the defender side of an exercise; running both against the same plant is a purple-team exercise |
-| Concealment level | How much of the plant's reported data the red-team agent replays to hide an attack |
 | Open-weight model | A model whose weights are published, so anyone can run it on their own hardware |
 | Mixture of experts | A model built from many expert sub-networks; only a few of them run for each token, so it computes like a much smaller model |
 | GGUF | The model file format llama.cpp reads; Q4_K_M names one of its 4-bit quantization schemes |
-| llama.cpp, llama-server | An open-source inference engine for GGUF models; llama-server serves a model over an OpenAI-compatible HTTP API |
 | Tool call | A structured request from the model to run one of the functions it was given; LYNCEUS runs the function and returns the result |
 
 ## References
 
 - R. Taormina, S. Galelli, N. O. Tippenhauer, E. Salomons, A. Ostfeld, D. G. Eliades et al., "Battle of the Attack Detection Algorithms: Disclosing cyber attacks on water distribution networks," *Journal of Water Resources Planning and Management*, vol. 144, no. 8, 04018048, 2018. https://doi.org/10.1061/(ASCE)WR.1943-5452.0000969
-- T. Morris and W. Gao, "Industrial Control System Traffic Data Sets for Intrusion Detection Research," in *Critical Infrastructure Protection VIII*, Springer, 2014, pp. 65-78. https://doi.org/10.1007/978-3-662-45355-1_5
-- I. P. Turnipseed, "A New SCADA Dataset for Intrusion Detection System Research," M.S. thesis, Mississippi State University, 2015. https://scholarsjunction.msstate.edu/td/209
+- A. Murillo, R. Taormina, N. O. Tippenhauer, D. Salaorni, R. van Dijk, L. Jonker, S. Vos, M. Weyns and S. Galelli, "High-Fidelity Cyber and Physical Simulation of Water Distribution Systems. I: Models and Data," *Journal of Water Resources Planning and Management*, vol. 149, no. 5, 04023009, 2023. https://doi.org/10.1061/JWRMD5.WRENG-5853
+- A. Murillo, R. Taormina, N. O. Tippenhauer and S. Galelli, "High-Fidelity Cyber and Physical Simulation of Water Distribution Systems. II: Enabling Cyber-Physical Attack Localization," *Journal of Water Resources Planning and Management*, vol. 149, no. 5, 04023010, 2023. https://doi.org/10.1061/JWRMD5.WRENG-5854
+- A. Murillo, R. Taormina, N. O. Tippenhauer and S. Galelli, "C-Town dataset generated with DHALSIM," Zenodo, version 1.1. https://doi.org/10.5281/zenodo.7957058
 - K. A. Klise, R. Murray and T. Haxton, "An Overview of the Water Network Tool for Resilience (WNTR)," *1st International WDSA/CCWI Joint Conference*, Kingston, Ontario, Canada, 2018. https://www.osti.gov/biblio/1513660
+- W. Aoudi, M. Iturbe and M. Almgren, "Truth Will Out: Departure-Based Process-Level Detection of Stealthy Attacks on Control Systems," *ACM CCS*, 2018, pp. 817-831. https://doi.org/10.1145/3243734.3243781
+- A. Erba, R. Taormina, S. Galelli, M. Pogliani, M. Carminati, S. Zanero and N. O. Tippenhauer, "Constrained Concealment Attacks against Reconstruction-based Anomaly Detectors in Industrial Control Systems," *ACSAC*, 2020, pp. 480-495. https://doi.org/10.1145/3427228.3427660
+- D. I. Urbina, J. Giraldo, A. A. Cardenas, N. O. Tippenhauer, J. Valente, M. Faisal, J. Ruths, R. Candell and H. Sandberg, "Limiting the Impact of Stealthy Attacks on Industrial Control Systems," *ACM CCS*, 2016, pp. 1092-1105. https://doi.org/10.1145/2976749.2978388
+- T. Mu, S. Jiang, M. Yuan, Q. Luo, M. Xiao, W. Wang, J. Li and M. Huang, "HydroJEV: A one-second, training-free screen for cyber-attack and fault attribution in water distribution networks," arXiv:2610.02048, 2026. https://arxiv.org/abs/2610.02048
 - Qwen Team, "Qwen3.6-35B-A3B," model card, 2026. https://huggingface.co/Qwen/Qwen3.6-35B-A3B
 - G. Gerganov and contributors, "llama.cpp." https://github.com/ggml-org/llama.cpp
 - MITRE ATT&CK for ICS. https://attack.mitre.org/techniques/ics/
