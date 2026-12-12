@@ -1,0 +1,48 @@
+# LYNCEUS configuration.
+#
+# model     the local model server LYNCEUS installs and runs (python -m lynceus model ...)
+# defaults  settings every agent role inherits; a role under agents can override any of them
+#
+# To send a role to another OpenAI-compatible endpoint, give it base_url and model, plus
+# api_key_env (the name of the environment variable holding the key) when the endpoint needs
+# a key. The environment variable LYNCEUS_CONFIG points LYNCEUS at a different config file.
+
+model:
+  runtime: b13209                   # llama.cpp release
+  variant: auto                     # auto, cuda-12, cuda-13, vulkan or cpu; auto picks CUDA when an NVIDIA driver is present
+  repo: ggml-org/Qwen3.6-35B-A3B-GGUF
+  revision: 52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a
+  file: Qwen3.6-35B-A3B-Q4_K_M.gguf
+  sha256: f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8
+  size: 20542732576
+  layers: 40
+  alias: qwen3.6-35b-a3b
+  host: 127.0.0.1
+  port: 8080
+  context: 65536
+  offload: fit                      # fit: llama.cpp sizes the GPU share; a number N keeps the experts of the first N layers in system RAM
+  extra_args: [-np, "1", -fa, "on", --no-webui, --chat-template-kwargs, '{"enable_thinking": false}']
+  # binary: C:\path\to\llama-server.exe    use an existing llama-server instead of installing one
+  # model_path: D:\models\file.gguf        use a model file stored somewhere else
+
+defaults:
+  model: qwen3.6-35b-a3b
+  base_url: http://127.0.0.1:8080/v1
+  temperature: 0.7                  # Qwen's sampling settings for non-thinking mode,
+  top_p: 0.8                        # except the presence penalty: it would push the model away
+  presence_penalty: 0.0             # from repeating the digits of the record IDs it cites
+  seed: 7
+  extra_body:
+    top_k: 20
+    min_p: 0.0
+    chat_template_kwargs: {enable_thinking: false}
+  max_tokens: 4096                  # longest answer per request
+  context_tokens: 65536
+  max_tool_chars: 12000
+  timeout: 900
+
+agents:
+  triage: {max_tool_rounds: 4}
+  investigate: {max_tool_rounds: 10}
+  explain: {max_tool_rounds: 4}
+  redteam: {max_tool_rounds: 800}      # model requests for the whole campaign

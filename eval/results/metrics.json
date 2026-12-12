@@ -1,0 +1,368 @@
+{
+  "batadal": {
+    "train2": {
+      "score": {
+        "S": 0.9650723532909322,
+        "S_TTD": 0.9802431610942249,
+        "S_CM": 0.9499015454876394,
+        "tp": 465,
+        "tn": 3518,
+        "fp": 167,
+        "fn": 27,
+        "tpr": 0.9451219512195121,
+        "tnr": 0.9546811397557666,
+        "precision": 0.7357594936708861,
+        "f1": 0.8274021352313168,
+        "attacks": [
+          {
+            "attack_id": 1,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 50,
+            "hours_flagged": 50
+          },
+          {
+            "attack_id": 2,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 24,
+            "hours_flagged": 24
+          },
+          {
+            "attack_id": 3,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 60,
+            "hours_flagged": 54
+          },
+          {
+            "attack_id": 4,
+            "detected": true,
+            "ttd_hours": 3,
+            "duration_hours": 94,
+            "hours_flagged": 91
+          },
+          {
+            "attack_id": 5,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 60,
+            "hours_flagged": 60
+          },
+          {
+            "attack_id": 6,
+            "detected": true,
+            "ttd_hours": 10,
+            "duration_hours": 94,
+            "hours_flagged": 84
+          },
+          {
+            "attack_id": 7,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 110,
+            "hours_flagged": 102
+          }
+        ]
+      },
+      "S_by_detector_alone": {
+        "residual": 0.9567535379599217,
+        "control_rule": 0.6115111695949786,
+        "novel_state": 0.25,
+        "replay": 0.25
+      },
+      "n_alerts": 51,
+      "n_incidents": 27,
+      "residual_config": {
+        "smooth_hours": 12,
+        "top_k": 2,
+        "threshold": 3.0,
+        "min_hours": 2
+      }
+    },
+    "test": {
+      "score": {
+        "S": 0.9580657114078212,
+        "S_TTD": 0.9556253270538985,
+        "S_CM": 0.9605060957617438,
+        "tp": 393,
+        "tn": 1607,
+        "fp": 75,
+        "fn": 14,
+        "tpr": 0.9656019656019657,
+        "tnr": 0.955410225921522,
+        "precision": 0.8397435897435898,
+        "f1": 0.8982857142857144,
+        "attacks": [
+          {
+            "attack_id": 8,
+            "detected": true,
+            "ttd_hours": 2,
+            "duration_hours": 70,
+            "hours_flagged": 68
+          },
+          {
+            "attack_id": 9,
+            "detected": true,
+            "ttd_hours": 1,
+            "duration_hours": 65,
+            "hours_flagged": 64
+          },
+          {
+            "attack_id": 10,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 31,
+            "hours_flagged": 31
+          },
+          {
+            "attack_id": 11,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 31,
+            "hours_flagged": 31
+          },
+          {
+            "attack_id": 12,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 100,
+            "hours_flagged": 100
+          },
+          {
+            "attack_id": 13,
+            "detected": true,
+            "ttd_hours": 0,
+            "duration_hours": 80,
+            "hours_flagged": 80
+          },
+          {
+            "attack_id": 14,
+            "detected": true,
+            "ttd_hours": 8,
+            "duration_hours": 30,
+            "hours_flagged": 19
+          }
+        ]
+      },
+      "S_by_detector_alone": {
+        "residual": 0.9580657114078212,
+        "control_rule": 0.25,
+        "novel_state": 0.42971217971217973,
+        "replay": 0.4640093015093016
+      },
+      "n_alerts": 14,
+      "n_incidents": 11,
+      "residual_config": {
+        "smooth_hours": 12,
+        "top_k": 2,
+        "threshold": 3.0,
+        "min_hours": 2
+      }
+    }
+  },
+  "gas": {
+    "network": {
+      "Normal": {
+        "tp": 64466,
+        "tn": 3216,
+        "fp": 14589,
+        "fn": 118,
+        "tpr": 0.9981729220859655,
+        "tnr": 0.1806234203875316,
+        "precision": 0.8154575928151288,
+        "f1": 0.8976113729558128
+      },
+      "NMRI": {
+        "tp": 1,
+        "tn": 79949,
+        "fp": 4,
+        "fn": 2435,
+        "tpr": 0.00041050903119868636,
+        "tnr": 0.999949970607732,
+        "precision": 0.2,
+        "f1": 0.0008193363375665711
+      },
+      "CMRI": {
+        "tp": 22,
+        "tn": 78289,
+        "fp": 42,
+        "fn": 4036,
+        "tpr": 0.005421389847215377,
+        "tnr": 0.9994638138157307,
+        "precision": 0.34375,
+        "f1": 0.010674429888403688
+      },
+      "MSCI": {
+        "tp": 7,
+        "tn": 80282,
+        "fp": 29,
+        "fn": 2071,
+        "tpr": 0.003368623676612127,
+        "tnr": 0.9996389037616267,
+        "precision": 0.19444444444444445,
+        "f1": 0.006622516556291391
+      },
+      "MPCI": {
+        "tp": 21,
+        "tn": 76727,
+        "fp": 42,
+        "fn": 5599,
+        "tpr": 0.0037366548042704626,
+        "tnr": 0.9994529041670466,
+        "precision": 0.3333333333333333,
+        "f1": 0.007390462783740981
+      },
+      "MFCI": {
+        "tp": 1602,
+        "tn": 80787,
+        "fp": 0,
+        "fn": 0,
+        "tpr": 1.0,
+        "tnr": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "DoS": {
+        "tp": 300,
+        "tn": 81592,
+        "fp": 25,
+        "fn": 472,
+        "tpr": 0.38860103626943004,
+        "tnr": 0.9996936912653002,
+        "precision": 0.9230769230769231,
+        "f1": 0.5469462169553327
+      },
+      "Recon": {
+        "tp": 1239,
+        "tn": 81150,
+        "fp": 0,
+        "fn": 0,
+        "tpr": 1.0,
+        "tnr": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "binary": {
+        "tp": 3434,
+        "tn": 64144,
+        "fp": 440,
+        "fn": 14371,
+        "tpr": 0.19286717214265656,
+        "tnr": 0.9931871671002106,
+        "precision": 0.8864223025296851,
+        "f1": 0.31680428064025096
+      }
+    },
+    "process": {
+      "Normal": {
+        "tp": 60614,
+        "tn": 7830,
+        "fp": 9975,
+        "fn": 3970,
+        "tpr": 0.9385296667905364,
+        "tnr": 0.43976411120471776,
+        "precision": 0.8586890308688323,
+        "f1": 0.8968359065789766
+      },
+      "NMRI": {
+        "tp": 1103,
+        "tn": 78249,
+        "fp": 1704,
+        "fn": 1333,
+        "tpr": 0.45279146141215104,
+        "tnr": 0.9786874788938501,
+        "precision": 0.392946205913787,
+        "f1": 0.420751478161358
+      },
+      "CMRI": {
+        "tp": 2357,
+        "tn": 75798,
+        "fp": 2533,
+        "fn": 1701,
+        "tpr": 0.5808279940857566,
+        "tnr": 0.9676628665534718,
+        "precision": 0.4820040899795501,
+        "f1": 0.5268216361198034
+      },
+      "MSCI": {
+        "tp": 378,
+        "tn": 79797,
+        "fp": 514,
+        "fn": 1700,
+        "tpr": 0.18190567853705486,
+        "tnr": 0.9935998804646935,
+        "precision": 0.42376681614349776,
+        "f1": 0.2545454545454545
+      },
+      "MPCI": {
+        "tp": 2278,
+        "tn": 76313,
+        "fp": 456,
+        "fn": 3342,
+        "tpr": 0.40533807829181495,
+        "tnr": 0.9940601023850774,
+        "precision": 0.8332114118507681,
+        "f1": 0.5453674886282021
+      },
+      "MFCI": {
+        "tp": 8,
+        "tn": 80715,
+        "fp": 72,
+        "fn": 1594,
+        "tpr": 0.004993757802746567,
+        "tnr": 0.9991087674997214,
+        "precision": 0.1,
+        "f1": 0.009512485136741973
+      },
+      "DoS": {
+        "tp": 0,
+        "tn": 81537,
+        "fp": 80,
+        "fn": 772,
+        "tpr": 0.0,
+        "tnr": 0.9990198120489604,
+        "precision": 0.0,
+        "f1": 0.0
+      },
+      "Recon": {
+        "tp": 0,
+        "tn": 80833,
+        "fp": 317,
+        "fn": 1239,
+        "tpr": 0.0,
+        "tnr": 0.9960936537276648,
+        "precision": 0.0,
+        "f1": 0.0
+      },
+      "binary": {
+        "tp": 7971,
+        "tn": 59978,
+        "fp": 4606,
+        "fn": 9834,
+        "tpr": 0.4476832350463353,
+        "tnr": 0.9286820265081135,
+        "precision": 0.6337759402083167,
+        "f1": 0.5247185833717332
+      }
+    },
+    "either_layer_binary": {
+      "tp": 11127,
+      "tn": 59577,
+      "fp": 5007,
+      "fn": 6678,
+      "tpr": 0.6249368155012637,
+      "tnr": 0.9224730583426236,
+      "precision": 0.6896615842320565,
+      "f1": 0.6557058251568991
+    },
+    "split": {
+      "train_rows": 192239,
+      "test_rows": 82389,
+      "rule": "first 70% of capture order trains, last 30% tests"
+    },
+    "n_alerts": 3837,
+    "n_incidents": 453,
+    "incidents_with_both_layers": 173
+  }
+}

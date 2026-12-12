@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LYNCEUS live: attacks on the C-Town water network</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{
+  --ground:#E3E6E8; --panel:#F3F4F5; --ink:#1E262B; --muted:#66727A; --rule:#C9CFD3;
+  --pipe:#A3AEB5; --water:#3A6F8C; --alarm:#CC1F2D; --caution:#DB9210; --replay:#7646BD;
+  --ok:#2F7D5B;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+button,select{font:inherit}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:auto minmax(0,1fr) auto;
+  gap:10px;padding:10px;height:100vh;min-height:720px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px 14px}
+.brand{font-family:"Barlow Condensed";font-weight:700;font-size:30px;letter-spacing:.02em;line-height:1}
+.brand small{display:block;font:500 13px Barlow;color:var(--muted);letter-spacing:0}
+.clock{font-family:"Barlow Condensed";font-weight:600;font-size:34px;font-variant-numeric:tabular-nums;
+  margin-left:auto;line-height:1}
+.clock span{display:block;font:500 13px Barlow;color:var(--muted);text-align:right}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:4px;padding:7px 14px;cursor:pointer;font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+.btn:hover{filter:brightness(1.15)}
+label.tog{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:14px;cursor:pointer}
+select{border:1px solid var(--rule);border-radius:4px;padding:5px 6px;background:#fff}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;min-height:0;position:relative}
+.panel h2{font:600 17px "Barlow Condensed";margin:0;padding:8px 12px 4px;letter-spacing:.01em}
+.map{grid-column:1;grid-row:2;overflow:hidden}
+.map svg{width:100%;height:calc(100% - 34px);display:block}
+.side{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;gap:10px;min-height:0}
+.side>.panel{flex:none}
+.side>.feed{flex:1 1 0}
+.timeline{grid-column:1;grid-row:3}
+#tl{width:100%;height:118px;display:block;cursor:pointer}
+.legend{position:absolute;left:12px;bottom:10px;display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted);
+  background:rgba(243,244,245,.92);padding:6px 10px;border-radius:4px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.banner{position:absolute;top:44px;left:12px;right:12px;display:none;padding:10px 14px;border-radius:5px;
+  background:#fff;border-left:6px solid var(--alarm);box-shadow:0 2px 0 var(--rule);font-size:15px}
+.banner.show{display:block}
+.banner b{font-family:"Barlow Condensed";font-size:19px;font-weight:600}
+#graph{width:100%;height:220px;display:block}
+.feed{flex:1;min-height:120px;overflow:auto}
+.feed ol{list-style:none;margin:0;padding:0 8px 8px}
+.feed li{padding:7px 8px;border-bottom:1px solid var(--rule);font-size:14px;cursor:pointer}
+.feed li:hover{background:#fff}
+.feed li .t{color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
+.feed li .z{font-weight:600}
+.feed li.fresh{background:#FBE3E5}
+.feed .empty{color:var(--muted);padding:8px 12px;font-size:14px}
+.trend canvas{width:100%;height:120px;display:block}
+.tkey{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding:2px 12px 8px}
+.tkey i{display:inline-block;width:16px;height:0;border-top:2px solid;margin-right:5px;vertical-align:3px}
+.report{font-size:14px;padding:0 12px 10px;max-height:120px;overflow:auto}
+.report p{margin:4px 0}
+.report .muted{color:var(--muted)}
+.attacks{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.chip{border:1px solid var(--rule);background:#fff;border-radius:14px;padding:2px 10px;font-size:13px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.zone-label{font:600 24px "Barlow Condensed";fill:var(--ink);paint-order:stroke;stroke:var(--ground);stroke-width:4px}
+.pulse{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media (max-width:1000px){.app{grid-template-columns:1fr;grid-template-rows:auto 60vh auto auto;height:auto}
+  .side{grid-column:1;grid-row:4}.timeline{grid-row:3}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">LYNCEUS<small>Live attack view of the C-Town water network</small></div>
+    <div class="controls">
+      <button class="btn" id="play" aria-label="Play">Play</button>
+      <button class="btn ghost" id="next">Jump to next attack</button>
+      <label class="tog">Speed
+        <select id="speed"><option value="2">2 h/s</option><option value="6" selected>6 h/s</option>
+          <option value="24">24 h/s</option><option value="72">72 h/s</option></select></label>
+      <label class="tog"><input type="checkbox" id="truth" checked> Show what the attacker did</label>
+    </div>
+    <div class="clock" id="clock">--<span id="score"></span></div>
+  </header>
+
+  <section class="panel map" aria-label="Network schematic">
+    <h2 id="maptitle">C-Town network, as LYNCEUS sees it</h2>
+    <svg id="net" role="img" aria-label="C-Town pipe network with tanks, pumps and valves"></svg>
+    <div class="banner" id="banner"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--alarm)"></i>Detected by LYNCEUS</span>
+      <span><i class="sw" style="background:var(--caution)"></i>Under attack, not yet detected</span>
+      <span><i class="sw" style="background:var(--replay)"></i>Reading replayed by the attacker</span>
+      <span><i class="sw" style="background:var(--water)"></i>Tank, pump or valve</span>
+    </div>
+  </section>
+
+  <section class="panel timeline" aria-label="Timeline">
+    <h2>Three months of operation: attacks, detections and anomaly score</h2>
+    <canvas id="tl" aria-label="Timeline; click to move the clock"></canvas>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Compromise graph</h2>
+      <div class="attacks" id="chips"></div>
+      <svg id="graph" role="img" aria-label="Compromise graph of the selected attack"></svg>
+      <div class="report" id="report"></div>
+    </section>
+    <section class="panel trend">
+      <h2 id="trendtitle">Zone trend</h2>
+      <canvas id="trend" aria-label="Tank level, pump state and discharge pressure"></canvas>
+      <div class="tkey" id="tkey"></div>
+    </section>
+    <section class="panel feed">
+      <h2>Alarms</h2>
+      <ol id="feed"></ol>
+    </section>
+  </aside>
+</div>
+
+<script>
+const D = /*__LYNCEUS_DATA__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {alarm:css("--alarm"),caution:css("--caution"),replay:css("--replay"),water:css("--water"),
+  pipe:css("--pipe"),ink:css("--ink"),muted:css("--muted"),rule:css("--rule"),ok:css("--ok")};
+const t0 = new Date(D.start + "Z");
+const fmt = h => { const d = new Date(t0.getTime()+h*3600e3);
+  return d.toLocaleDateString("en-CA",{month:"short",day:"numeric",timeZone:"UTC"})+" "+
+    String(d.getUTCHours()).padStart(2,"0")+":00"; };
+let hour = 0, playing = false, last = 0, selAttack = null, focusZone = "T1";
+const $ = id => document.getElementById(id);
+$("score").textContent = `Test-set score S = ${D.metrics.S}, all ${D.attacks.length} attacks detected`;
+
+/* ---------- schematic ---------- */
+const svg = $("net");
+const N = Object.fromEntries(D.network.nodes.map(n => [n.id, n]));
+const xs = D.network.nodes.map(n=>n.x), ys = D.network.nodes.map(n=>n.y);
+const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+const W=1000, H=Math.round(1000*(maxY-minY)/(maxX-minX)), pad=30;
+svg.setAttribute("viewBox", `${-pad} ${-pad} ${W+2*pad} ${H+2*pad}`);
+const P = n => [ (N[n].x-minX)/(maxX-minX)*W, H-(N[n].y-minY)/(maxY-minY)*H ];
+function el(tag, attrs, parent=svg){ const e=document.createElementNS(NS,tag);
+  for(const k in attrs) e.setAttribute(k,attrs[k]); parent.appendChild(e); return e; }
+const gPipes = el("g",{}), gHalo = el("g",{}), gEquip = el("g",{}), gLab = el("g",{});
+for(const l of D.network.links){ if(l.kind!=="pipe") continue; const [x1,y1]=P(l.a),[x2,y2]=P(l.b);
+  el("line",{x1,y1,x2,y2,stroke:C.pipe,"stroke-width":1.4,"stroke-linecap":"round"},gPipes); }
+const linkEl = {}, nodeEl = {}, haloEl = {};
+for(const l of D.network.links){ if(l.kind==="pipe") continue; const [x1,y1]=P(l.a),[x2,y2]=P(l.b);
+  linkEl[l.id] = el("line",{x1,y1,x2,y2,stroke:C.water,"stroke-width":7,"stroke-linecap":"round"},gEquip);
+  const t = el("title",{},linkEl[l.id]); t.textContent = l.id; }
+for(const n of D.network.nodes){ if(n.kind==="junction") continue; const [x,y]=P(n.id);
+  nodeEl[n.id] = n.kind==="tank" ? el("rect",{x:x-12,y:y-12,width:24,height:24,rx:3,fill:C.water},gEquip)
+                                 : el("circle",{cx:x,cy:y,r:9,fill:C.ink},gEquip);
+  if(n.kind==="tank"){ const t=el("text",{x:x+17,y:y+8,class:"zone-label"},gLab); t.textContent=n.id; }
+  else { const t=el("text",{x:x+13,y:y+5,class:"zone-label"},gLab); t.textContent="Reservoir"; } }
+const sensorEl = {};
+for(const z in D.zones){ for(const j of D.zones[z].junctions){ if(!N[j]) continue; const [x,y]=P(j);
+  sensorEl[j] = el("circle",{cx:x,cy:y,r:5,fill:"#fff",stroke:C.ink,"stroke-width":1.5},gEquip);
+  const t=el("title",{},sensorEl[j]); t.textContent="Pressure sensor P_"+j; } }
+for(const z in D.zones){ /* halo: a circle around the zone's tank and equipment */
+  const pts=[P(z)]; for(const a of D.zones[z].links){ const l=D.network.links.find(k=>k.id===a);
+    if(l){pts.push(P(l.a));pts.push(P(l.b));} } for(const j of D.zones[z].junctions) if(N[j]) pts.push(P(j));
+  const cx=pts.reduce((s,p)=>s+p[0],0)/pts.length, cy=pts.reduce((s,p)=>s+p[1],0)/pts.length;
+  const r=Math.max(38,...pts.map(p=>Math.hypot(p[0]-cx,p[1]-cy)+22));
+  haloEl[z]=el("circle",{cx,cy,r,fill:"none","stroke-width":6,opacity:0},gHalo);
+  haloEl[z].style.cursor="pointer"; haloEl[z].setAttribute("pointer-events","stroke");
+  haloEl[z].addEventListener("click",()=>{focusZone=z;draw();}); }
+nodeEl && Object.keys(nodeEl).forEach(id=>{ if(D.zones[id]) nodeEl[id].style.cursor="pointer";
+  nodeEl[id].addEventListener("click",()=>{ if(D.zones[id]){focusZone=id;draw();} }); });
+
+/* ---------- state at an hour ---------- */
+const activeAlerts = h => D.alerts.filter(a=>a.t0<=h && h<=a.t1);
+const activeAttacks = h => D.attacks.filter(a=>a.t0<=h && h<=a.t1);
+const firstDetect = a => { for(let h=a.t0; h<=a.t1; h++) if(D.det.flag[h]) return h; return null; };
+
+function paintMap(){
+  const truth=$("truth").checked, det=new Set(activeAlerts(hour).map(a=>a.zone));
+  const att=activeAttacks(hour), attZ=new Set(truth?att.flatMap(a=>a.zones):[]);
+  const conc=new Set(truth?att.flatMap(a=>a.concealed):[]);
+  for(const z in haloEl){ const h=haloEl[z];
+    if(det.has(z)){ h.setAttribute("stroke",C.alarm); h.setAttribute("opacity",.9); h.classList.add("pulse"); }
+    else if(attZ.has(z)){ h.setAttribute("stroke",C.caution); h.setAttribute("opacity",.9);
+      h.setAttribute("stroke-dasharray","10 7"); h.classList.remove("pulse"); }
+    else { h.setAttribute("opacity",z===focusZone?.35:0); h.setAttribute("stroke",C.muted);
+      h.removeAttribute("stroke-dasharray"); h.classList.remove("pulse"); }
+    if(det.has(z)) h.removeAttribute("stroke-dasharray"); }
+  for(const id in linkEl){ const on=D.values["S_"+id]?.[hour];
+    let col = on? C.water : C.pipe;
+    if(conc.has("S_"+id)||conc.has("F_"+id)) col=C.replay;
+    linkEl[id].setAttribute("stroke",col); linkEl[id].setAttribute("stroke-width", on?8:6); }
+  for(const id in nodeEl){ if(!D.zones[id]) continue;
+    nodeEl[id].setAttribute("fill", conc.has("L_"+id)? C.replay : C.water); }
+  for(const j in sensorEl){ sensorEl[j].setAttribute("fill", conc.has("P_"+j)? C.replay : "#fff"); }
+  $("maptitle").textContent = truth && att.length
+    ? `C-Town network: attack ${att.map(a=>a.id).join(", ")} under way`
+    : "C-Town network, as LYNCEUS sees it";
+}
+
+function paintBanner(){
+  const b=$("banner"), truth=$("truth").checked; const att=activeAttacks(hour);
+  if(!att.length){ b.classList.remove("show"); return; }
+  const a=att[0], fd=firstDetect(a);
+  if(fd!==null && hour>=fd){
+    b.style.borderLeftColor=C.alarm;
+    b.innerHTML=`<b>Attack ${a.id} detected ${fd-a.t0} h after it began.</b> `+
+      (truth? escapeHtml(a.description):"LYNCEUS raised an alarm in zone "+ (activeAlerts(hour)[0]?.zone||a.zones[0])+".");
+    b.classList.add("show");
+  } else if(truth){
+    b.style.borderLeftColor=C.caution;
+    b.innerHTML=`<b>Attack ${a.id} has started.</b> `+escapeHtml(a.description)+
+      (a.concealed.length? ` The attacker replays ${a.concealed.join(", ")} so the operator sees normal values.`:"");
+    b.classList.add("show");
+  } else b.classList.remove("show");
+}
+function escapeHtml(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+/* ---------- timeline ---------- */
+const tl=$("tl"), tctx=tl.getContext("2d");
+function sizeCanvas(c){ const r=c.getBoundingClientRect(), d=devicePixelRatio||1;
+  c.width=r.width*d; c.height=r.height*d; c.getContext("2d").setTransform(d,0,0,d,0,0); return r; }
+function paintTimeline(){
+  const r=sizeCanvas(tl), w=r.width, h=r.height, L=70, X=i=>L+(w-L-8)*i/(D.hours-1);
+  tctx.clearRect(0,0,w,h); tctx.font="13px Barlow"; tctx.fillStyle=C.muted; tctx.textBaseline="middle";
+  const lanes=[["Attacks",18],["Detected",44],["Score",82]];
+  for(const [n,y] of lanes) tctx.fillText(n,4,y);
+  if($("truth").checked) for(const a of D.attacks){ tctx.fillStyle=C.caution; tctx.globalAlpha=.85;
+    tctx.fillRect(X(a.t0),10,Math.max(2,X(a.t1)-X(a.t0)),16); tctx.globalAlpha=1;
+    tctx.fillStyle=C.ink; tctx.fillText(a.id, X(a.t0)+3, 18); }
+  tctx.fillStyle=C.alarm;
+  for(let i=0;i<D.hours;i++) if(D.det.flag[i]) tctx.fillRect(X(i),36,Math.max(1,(w-L)/D.hours+.5),16);
+  const smax=Math.min(20,Math.max(...D.det.score)); tctx.strokeStyle=C.ink; tctx.lineWidth=1; tctx.beginPath();
+  for(let i=0;i<D.hours;i++){ const y=108-Math.min(D.det.score[i],smax)/smax*44; i?tctx.lineTo(X(i),y):tctx.moveTo(X(i),y); }
+  tctx.stroke();
+  tctx.strokeStyle=C.water; tctx.lineWidth=2; tctx.beginPath(); tctx.moveTo(X(hour),4); tctx.lineTo(X(hour),h-2); tctx.stroke();
+}
+tl.addEventListener("click",e=>{ const r=tl.getBoundingClientRect(), L=70;
+  hour=Math.max(0,Math.min(D.hours-1,Math.round((e.clientX-r.left-L)/(r.width-L-8)*(D.hours-1)))); draw(true); });
+
+/* ---------- trend for the focused zone ---------- */
+const tr=$("trend"), rctx=tr.getContext("2d");
+function paintTrend(){
+  const z=D.zones[focusZone]; const r=sizeCanvas(tr), w=r.width, h=r.height;
+  rctx.clearRect(0,0,w,h); const span=96, a=Math.max(0,hour-span+1), X=i=>34+(w-70)*(i-a)/(span-1);
+  const tank="L_"+focusZone, pr=z.junctions[1]?"P_"+z.junctions[1]:null;
+  const acts=z.links; $("trendtitle").textContent=`Zone ${focusZone}: last ${span} hours`;
+  if($("truth").checked) for(const at of D.attacks) if(at.zones.includes(focusZone)){
+    rctx.fillStyle=C.caution; rctx.globalAlpha=.15; const x0=X(Math.max(a,at.t0)), x1=X(Math.min(hour,at.t1));
+    if(x1>x0) rctx.fillRect(x0,0,x1-x0,h); rctx.globalAlpha=1; }
+  // pump on count as a step band at the bottom
+  rctx.fillStyle=C.water; rctx.globalAlpha=.35;
+  for(let i=a;i<=hour;i++){ const on=acts.reduce((s,k)=>s+(D.values["S_"+k]?.[i]||0),0);
+    if(on) rctx.fillRect(X(i),h-2-on*6, (w-70)/span+.5, on*6); }
+  rctx.globalAlpha=1;
+  function line(col, key, lo, hi, dash){ if(!key) return; rctx.strokeStyle=col; rctx.lineWidth=2; rctx.setLineDash(dash||[]);
+    rctx.beginPath(); for(let i=a;i<=hour;i++){ const v=D.values[key][i]; const y=6+(h-26)*(1-(v-lo)/(hi-lo||1));
+      i===a?rctx.moveTo(X(i),y):rctx.lineTo(X(i),y);} rctx.stroke(); rctx.setLineDash([]); }
+  const rng=k=>{const v=D.values[k]; let lo=Infinity,hi=-Infinity; for(const x of v){if(x<lo)lo=x;if(x>hi)hi=x;} return [lo,hi];};
+  const conc=new Set(activeAttacks(hour).flatMap(x=>x.concealed));
+  const [tl0,th0]=rng(tank); line(conc.has(tank)&&$("truth").checked?C.replay:C.ink, tank, tl0, th0);
+  if(pr){ const [pl,ph]=rng(pr); line(C.alarm, pr, pl, ph, [5,4]); }
+  const tc = conc.has(tank)&&$("truth").checked? C.replay : C.ink;
+  $("tkey").innerHTML = `<span><i style="border-color:${tc}"></i>Tank level ${tank}${tc===C.replay?" (replayed)":""}</span>`+
+    (pr? `<span><i style="border-color:${C.alarm};border-top-style:dashed"></i>Discharge pressure ${pr}</span>`:"")+
+    `<span><i style="border-color:${C.water};border-top-width:6px;opacity:.5"></i>Pumps reported on: ${acts.join(", ")||"none"}</span>`;
+}
+
+/* ---------- alarms ---------- */
+let shown=new Set();
+function paintFeed(){
+  const list=D.alerts.filter(a=>a.t0<=hour).slice().reverse().slice(0,40);
+  const ol=$("feed"); ol.innerHTML="";
+  if(!list.length){ ol.innerHTML='<li class="empty">No alarms yet. Press Play to run the three months of data.</li>'; return; }
+  for(const a of list){ const li=document.createElement("li");
+    if(!shown.has(a.id) && hour-a.t0<6) li.className="fresh";
+    li.innerHTML=`<div class="t">${fmt(a.t0)} to ${fmt(a.t1)}</div><span class="z">Zone ${a.zone}</span>: ${escapeHtml(a.name)}<br><span class="t">${escapeHtml(a.detail)}</span>`;
+    li.tabIndex=0; li.onclick=()=>{focusZone=a.zone;draw();}; ol.appendChild(li); }
+  list.forEach(a=>{ if(hour-a.t0>=6) shown.add(a.id); });
+}
+
+/* ---------- compromise graph ---------- */
+const g=$("graph");
+function chips(){ const c=$("chips"); c.innerHTML="";
+  for(const a of D.attacks){ const b=document.createElement("button"); b.className="chip";
+    b.textContent="Attack "+a.id; b.setAttribute("aria-pressed", selAttack===a.id);
+    b.onclick=()=>{ selAttack=a.id; hour=a.t0; focusZone=a.zones[0]||focusZone; draw(true); }; c.appendChild(b);} }
+function paintGraph(){
+  const truth=$("truth").checked;
+  const a = D.attacks.find(x=>x.id===selAttack) || activeAttacks(hour)[0] || D.attacks.filter(x=>x.t0<=hour).pop() || D.attacks[0];
+  g.innerHTML=""; const w=g.clientWidth||360, hgt=220;
+  g.setAttribute("viewBox",`0 0 ${w} ${hgt}`);
+  const fd=firstDetect(a), detected = fd!==null && hour>=fd;
+  const started = hour>=a.t0;
+  const BW=Math.min(100,(w-40)/3.3), BH=26;
+  const box=(x,y,txt,col,dashed)=>{ const t=document.createElementNS(NS,"g");
+    const r=el("rect",{x:x-BW/2,y:y-BH/2,width:BW,height:BH,rx:4,fill:"#fff",stroke:col,"stroke-width":2},t);
+    if(dashed) r.setAttribute("stroke-dasharray","5 4");
+    const tx=el("text",{x,y:y+5,"text-anchor":"middle","font-size":13,"font-family":"Barlow","fill":C.ink},t);
+    tx.textContent=txt.length>16? txt.slice(0,15)+"\u2026" : txt;
+    const ti=el("title",{},t); ti.textContent=txt; g.appendChild(t); return [x,y]; };
+  const clip=(dx,dy)=>{ const tx=dx?(BW/2+3)/Math.abs(dx):Infinity, ty=dy?(BH/2+3)/Math.abs(dy):Infinity; return Math.min(tx,ty); };
+  const arrow=(p,q,col,label,dashed)=>{ const dx=q[0]-p[0], dy=q[1]-p[1], k=clip(dx,dy);
+    const l=el("line",{x1:p[0]+dx*k,y1:p[1]+dy*k,x2:q[0]-dx*k,y2:q[1]-dy*k,stroke:col,"stroke-width":2,
+      "marker-end":"url(#ah"+col.replace("#","")+")"},g);
+    if(dashed) l.setAttribute("stroke-dasharray","6 4");
+    if(label){ const t=el("text",{x:(p[0]+q[0])/2+6,y:(p[1]+q[1])/2+4,"font-size":11,"fill":C.muted,"font-family":"Barlow"},g); t.textContent=label; } };
+  const defs=el("defs",{},g); for(const col of [C.ink,C.replay,C.alarm,C.caution,C.rule]){
+    const m=el("marker",{id:"ah"+col.replace("#",""),viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto"},defs);
+    el("path",{d:"M0,0 L10,5 L0,10 z",fill:col},m); }
+  const L=w*0.34, R=w*0.78, rows=[20,70,120,170];
+  if(!truth){
+    const z=a.zones[0]; box(L,76,"Zone "+z, detected?C.alarm:C.rule);
+    const t=el("text",{x:12,y:140,"font-size":14,"fill":C.muted,"font-family":"Barlow"},g);
+    t.textContent= detected? `LYNCEUS flagged zone ${z} at ${fmt(fd)}.` : "Tick \u201cShow what the attacker did\u201d to see the attack path.";
+  } else {
+    const col = started? (detected? C.alarm : C.caution) : C.rule;
+    const atk=box(L,rows[0],"Attacker",col);
+    const ctl=box(L,rows[1],a.plcs.length? a.plcs.join(" / ") : "Field device",col);
+    arrow(atk,ctl,col,"takes control");
+    const eq=a.targets.filter(t=>!/^T\d/.test(t)).slice(0,2);
+    const tanks=a.targets.filter(t=>/^T\d/.test(t));
+    const ex = eq.length>1? [L-BW/2-5, L+BW/2+5] : [L];
+    const eqPts=(eq.length?eq:["Signal path"]).map((e,i)=>box(ex[i],rows[2],e,col));
+    eqPts.forEach((p,i)=>arrow(ctl,p,col,i===0&&eqPts.length===1?"drives":""));
+    const tk=box(L,rows[3],tanks.length?("Tank "+tanks.join(", ")):"Process",col);
+    eqPts.forEach(p=>arrow(p,tk,col,""));
+    if(a.concealed.length){
+      const rep=box(R,rows[1],a.concealed.join(", "),C.replay,true);
+      arrow(ctl,rep,C.replay,"",true);
+      const hmi=box(R,rows[2],"Operator HMI",C.replay,true);
+      arrow(rep,hmi,C.replay,"replays",true);
+    }
+    const j=box(R,rows[3],"LYNCEUS",detected?C.alarm:C.rule);
+    if(detected) arrow(j,tk,C.alarm,"");
+    const cap=el("text",{x:12,y:210,"font-size":13,"fill":detected?C.alarm:C.muted,"font-family":"Barlow"},g);
+    cap.textContent = detected? `LYNCEUS detected attack ${a.id} ${fd-a.t0} h after it began.`
+      : started? `Attack ${a.id} is under way; LYNCEUS has not flagged it yet.` : `Attack ${a.id} starts ${fmt(a.t0)}.`;
+  }
+  // agent report for the incident that covers this attack
+  const inc = D.incidents.filter(i=>i.t0<=a.t1 && i.t1>=a.t0).sort((p,q)=>q.score-p.score)[0];
+  const rp=$("report");
+  if(!inc){ rp.innerHTML='<p class="muted">No incident overlaps this attack.</p>'; return; }
+  const r=inc.report;
+  rp.innerHTML = `<p><b>Incident ${inc.id}</b>, zone ${inc.zone}, ${fmt(inc.t0)} to ${fmt(inc.t1)}. Detectors: ${inc.detectors.join(", ")}.</p>`+
+    (r && (detected||!$("truth").checked)? `<p><b>Agent finding:</b> ${escapeHtml(r.hypothesis||"")}</p><p class="muted">${escapeHtml(r.attack_type||"")}, confidence ${escapeHtml(r.confidence||"")}. ${escapeHtml((r.techniques||[]).join("; "))}</p>`
+      : (r? '<p class="muted">Agent report appears once LYNCEUS detects the attack.</p>'
+          : `<p class="muted">No agent report yet. Run <code>python -m lynceus investigate ${inc.id}</code>, then <code>python -m lynceus demo</code>.</p>`));
+}
+
+/* ---------- loop ---------- */
+function draw(){ $("clock").firstChild.textContent=fmt(hour);
+  paintMap(); paintBanner(); paintTimeline(); paintTrend(); paintFeed(); paintGraph(); chips(); }
+function tick(ts){ if(!playing) return; const sp=+$("speed").value;
+  if(!last) last=ts; const dt=(ts-last)/1000; if(dt*sp>=1){ hour=Math.min(D.hours-1,hour+Math.floor(dt*sp)); last=ts;
+    if(selAttack && !activeAttacks(hour).some(a=>a.id===selAttack)) selAttack=null;
+    const al=activeAlerts(hour); if(al.length) focusZone=al[0].zone;
+    draw(); if(hour>=D.hours-1){ playing=false; $("play").textContent="Play"; } }
+  requestAnimationFrame(tick); }
+$("play").onclick=()=>{ playing=!playing; $("play").textContent=playing?"Pause":"Play"; last=0; if(playing) requestAnimationFrame(tick); };
+$("next").onclick=()=>{ const a=D.attacks.find(x=>x.t0>hour)||D.attacks[0]; hour=Math.max(0,a.t0-12); selAttack=a.id; focusZone=a.zones[0]||focusZone; draw(); };
+$("truth").onchange=draw; addEventListener("resize",draw);
+addEventListener("keydown",e=>{ if(e.target.tagName==="SELECT") return;
+  if(e.code==="Space"){e.preventDefault();$("play").click();}
+  if(e.code==="ArrowRight"){hour=Math.min(D.hours-1,hour+1);draw();}
+  if(e.code==="ArrowLeft"){hour=Math.max(0,hour-1);draw();} });
+window.lynceusShowAttack=id=>{ const a=D.attacks.find(x=>String(x.id)===String(id)); if(!a) return false;
+  const f=firstDetect(a); hour=Math.min(a.t1, (f===null ? Math.round((a.t0+a.t1)/2) : f)+6);
+  selAttack=a.id; focusZone=a.zones[0]||focusZone; draw(); return true; }; // used by the figures
+const Q=new URLSearchParams(location.search);
+if(!(Q.has("attack") && lynceusShowAttack(Q.get("attack")))) draw();
+</script>
+</body>
+</html>

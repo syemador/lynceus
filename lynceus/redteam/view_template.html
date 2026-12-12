@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LYNCEUS red team campaign on C-Town</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{--ground:#E3E6E8;--panel:#F3F4F5;--ink:#1E262B;--muted:#66727A;--rule:#C9CFD3;--pipe:#A3AEB5;
+  --water:#3A6F8C;--alarm:#CC1F2D;--caution:#DB9210;--replay:#7646BD;--ok:#2F7D5B}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+button,select{font:inherit}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 430px;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;padding:10px;height:100vh;min-height:760px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:22px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px 14px}
+.brand{font:700 30px/1 "Barlow Condensed";letter-spacing:.02em}
+.brand small{display:block;font:500 13px Barlow;color:var(--muted);letter-spacing:0}
+.counters{display:flex;gap:20px;margin-left:auto}
+.counter{text-align:right}
+.counter b{display:block;font:600 30px/1 "Barlow Condensed";font-variant-numeric:tabular-nums}
+.counter span{font-size:13px;color:var(--muted)}
+.counter.gap b{color:var(--replay)} .counter.vul b{color:var(--alarm)}
+.controls{display:flex;gap:8px;align-items:center}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:4px;padding:7px 14px;cursor:pointer;font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+select{border:1px solid var(--rule);border-radius:4px;padding:5px 6px;background:#fff}
+label.tog{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;min-height:0;position:relative;overflow:hidden}
+.panel h2{font:600 17px "Barlow Condensed";margin:0;padding:8px 12px 2px}
+.graph{grid-column:1;grid-row:2}
+.graph svg{width:100%;height:calc(100% - 30px);display:block}
+.side{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;gap:10px;min-height:0}
+.side>.panel{flex:none}.side>.findings{flex:1 1 0;overflow:auto}
+.narr{grid-column:1;grid-row:3;padding:10px 14px;min-height:92px}
+.narr .step{font:600 20px "Barlow Condensed"}
+.narr p{margin:2px 0;max-width:110ch}
+.verdict{display:inline-block;padding:1px 8px;border-radius:3px;color:#fff;font-weight:600;margin-left:6px}
+#tanks{width:100%;height:150px;display:block}
+#trend{width:100%;height:150px;display:block}
+.tkey{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding:0 12px 8px}
+.tkey i{display:inline-block;width:16px;border-top:2px solid;margin-right:5px;vertical-align:3px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{font-weight:600;text-align:left;color:var(--muted);padding:4px 8px;position:sticky;top:0;background:var(--panel)}
+td{padding:4px 8px;border-top:1px solid var(--rule);vertical-align:top}
+tr.now td{background:#fff}
+.dots{white-space:nowrap}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:3px;border:1px solid var(--rule);background:#fff}
+.dot.d{background:var(--ok);border-color:var(--ok)}.dot.m{background:var(--replay);border-color:var(--replay)}
+.node rect{fill:#fff;stroke:var(--rule);stroke-width:1.5}
+.node text{font:500 12px Barlow;fill:var(--ink)}
+.node.touched rect{stroke:var(--caution);stroke-width:2.5}
+.node.active rect{stroke:var(--alarm);stroke-width:3}
+.node.harmed rect{fill:#F8D7DA}
+.node.gap rect{stroke:var(--replay);stroke-width:3}
+.edge{stroke:var(--rule);stroke-width:1.2;fill:none}
+.edge.used{stroke:var(--caution);stroke-opacity:.6}
+.edge.active{stroke:var(--alarm);stroke-width:3;stroke-dasharray:8 6;animation:flow .6s linear infinite}
+.edge.conceal{stroke:var(--replay);stroke-width:3;stroke-dasharray:4 5;animation:flow .6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-14}}
+.tlabel{font:600 11px Barlow;fill:var(--alarm);paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.layer{font:600 14px "Barlow Condensed";fill:var(--muted)}
+@media (prefers-reduced-motion:reduce){.edge.active,.edge.conceal{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">LYNCEUS red team<small>An attack agent works through every attack on the simulated C-Town plant while LYNCEUS watches</small></div>
+    <div class="controls">
+      <button class="btn" id="play">Play</button>
+      <label class="tog">Speed <select id="speed"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="10">10x</option></select></label>
+      <label class="tog"><input type="checkbox" id="skip" checked> Skip attacks with no effect</label>
+    </div>
+    <div class="counters">
+      <div class="counter"><b id="cEp">0</b><span>attacks run</span></div>
+      <div class="counter"><b id="cCov">0%</b><span>surface covered</span></div>
+      <div class="counter vul"><b id="cVul">0</b><span>vulnerabilities</span></div>
+      <div class="counter gap"><b id="cGap">0</b><span>missed by LYNCEUS</span></div>
+    </div>
+  </header>
+
+  <section class="panel graph">
+    <h2>Vulnerability graph: entry points, control systems, field devices and the process</h2>
+    <svg id="g" role="img" aria-label="Vulnerability graph"></svg>
+  </section>
+
+  <section class="panel narr" id="narr" aria-live="polite"></section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2 id="tankTitle">Tank levels: actual (bar) and what the operator sees (line)</h2>
+      <canvas id="tanks"></canvas>
+    </section>
+    <section class="panel">
+      <h2 id="trendTitle">Attacked zone</h2>
+      <canvas id="trend"></canvas>
+      <div class="tkey" id="tkey"></div>
+    </section>
+    <section class="panel findings">
+      <h2>Vulnerabilities found</h2>
+      <table><thead><tr><th>Attack</th><th>Harm</th><th title="none, replay, noisy replay, zone replay, plant replay">Hidden from LYNCEUS?</th></tr></thead><tbody id="find"></tbody></table>
+    </section>
+  </aside>
+</div>
+<script>
+const C = /*__CAMPAIGN__*/null;
+const NS="http://www.w3.org/2000/svg", $=id=>document.getElementById(id);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const K={alarm:css("--alarm"),caution:css("--caution"),replay:css("--replay"),water:css("--water"),ink:css("--ink"),muted:css("--muted"),rule:css("--rule"),ok:css("--ok")};
+const LEVELS=["none","replay","replay_noisy","replay_all","replay_plant"];
+const EP=C.episodes;
+
+/* ---------- graph layout ---------- */
+const g=$("g"); const G=C.graph;
+const cols=[{x:60,t:"Attacker"},{x:215,t:"Entry"},{x:390,t:"Control center"},{x:575,t:"Controllers"},{x:750,t:"Field devices"},{x:910,t:"Process"}];
+const W=980;
+const byLayer={}; for(const n of G.nodes){(byLayer[n.layer]=byLayer[n.layer]||[]).push(n);}
+const maxN=Math.max(...Object.values(byLayer).map(a=>a.length)); const H=Math.max(560, maxN*29+70);
+g.setAttribute("viewBox",`0 0 ${W} ${H}`);
+const pos={}, half={};
+for(const n of G.nodes) half[n.id]=Math.max(48, n.label.length*3.4+10);
+for(const L in byLayer){ const arr=byLayer[L]; const step=(H-60)/arr.length;
+  arr.forEach((n,i)=>{pos[n.id]=[cols[L].x, 50+step*(i+.5)];}); }
+function el(t,a,p=g){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e;}
+cols.forEach(c=>{const t=el("text",{x:c.x,y:22,"text-anchor":"middle",class:"layer"});t.textContent=c.t;});
+const gE=el("g",{}), gN=el("g",{}), gT=el("g",{});
+const edgeEl={};
+const curve=(a,b)=>{const [x1,y1]=pos[a],[x2,y2]=pos[b], ha=half[a], hb=half[b];
+  if(x1===x2) return `M${x1+ha},${y1} C${x1+ha+55},${y1} ${x1+hb+55},${y2} ${x1+hb},${y2}`; // same layer: arc on the right
+  if(x2<x1) return `M${x1-ha},${y1} C${x1-ha-45},${y1} ${x2+hb+45},${y2} ${x2+hb},${y2}`;    // back to an earlier layer
+  const dx=(x2-x1)/2; return `M${x1+ha},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2-hb},${y2}`;};
+for(const e of G.edges){ if(!pos[e.a]||!pos[e.b]) continue;
+  const p=el("path",{d:curve(e.a,e.b),class:"edge"},gE); const t=el("title",{},p); t.textContent=e.label||"";
+  edgeEl[e.a+">"+e.b]=p; }
+const nodeEl={};
+for(const n of G.nodes){ const [x,y]=pos[n.id]; const gg=el("g",{class:"node"},gN);
+  el("rect",{x:x-half[n.id],y:y-11,width:2*half[n.id],height:22,rx:3},gg); const t=el("text",{x,y:y+4,"text-anchor":"middle"},gg);
+  t.textContent=n.label; const ti=el("title",{},gg); ti.textContent=n.title||n.label; nodeEl[n.id]=gg; }
+
+/* ---------- path of an episode through the graph ---------- */
+function pathOf(ep){ // list of [from,to,label,kind]
+  const p=ep.path.map(([a,b,l])=>[a,b,l,"attack"]);
+  const tank="T"+ep.zone.slice(1);
+  for(const act of ep.actuators) p.push([act,ep.zone,"",ep.kind.startsWith("spoof")?"attack":"attack"]);
+  if(ep.concealment!=="none"){
+    const via = ep.concealment==="replay_plant" ? "SCADA" : ep.plc;
+    if(ep.concealment==="replay_plant") p.push(["VPN","SCADA","T0886 Remote Services","attack"]);
+    p.push([via,"HMI","T0856 Spoof Reporting Message","conceal"]);
+  }
+  return p;
+}
+
+/* ---------- state ---------- */
+const PH={path:1.6, sim:4.2, verdict:1.6}; const EPDUR=PH.path+PH.sim+PH.verdict;
+let order=[], cur=0, phaseT=0, playing=false, last=0;
+const Q=new URLSearchParams(location.search);
+if(Q.get("speed")) $("speed").value=Q.get("speed");
+function reel(){ const out=[], seen=new Set(), missZones=new Set();
+  EP.forEach((e,i)=>{ const k=e.zone+e.kind.split("_")[0]+e.intent;
+    if(e.impacts.length && e.concealment==="none" && !seen.has(k) && seen.size<10){ seen.add(k); out.push(i);} });
+  EP.forEach((e,i)=>{ if(e.impacts.length && e.concealment==="replay_all" && e.detected && out.length<12 && !out.some(j=>EP[j].concealment==="replay_all")) out.push(i); });
+  EP.forEach((e,i)=>{ if(e.impacts.length && !e.detected && !missZones.has(e.zone) && missZones.size<3){ missZones.add(e.zone); out.push(i);} });
+  return out.sort((a,b)=>a-b); }
+function buildOrder(){ order = Q.has("reel") ? reel() :
+  EP.map((e,i)=>i).filter(i=>!$("skip").checked || EP[i].impacts.length || EP[i].concealment!=="none"); }
+buildOrder();
+
+function summaryUpTo(k){ // episodes order[0..k] inclusive have finished
+  const done=new Set(order.slice(0,k+1)); const seen=EP.filter((e,i)=>i<=order[k]);
+  const vul={}, actions=new Set();
+  for(const e of seen){ actions.add(e.action);
+    if(!e.impacts.length) continue;
+    const v=vul[e.action]=vul[e.action]||{e, res:{}}; v.res[e.concealment]=e.detected; }
+  const gaps=Object.values(vul).filter(v=>Object.values(v.res).some(d=>!d)).length;
+  return {vul, gaps, actions:actions.size, eps:seen.length};
+}
+
+function paintGraph(epIdx, phase){
+  for(const id in nodeEl) nodeEl[id].setAttribute("class","node");
+  for(const k in edgeEl) edgeEl[k].setAttribute("class","edge");
+  gT.innerHTML="";
+  // history: everything earlier episodes touched
+  for(let i=0;i<epIdx;i++){ const e=EP[i];
+    for(const [a,b] of pathOf(e)){ edgeEl[a+">"+b]?.classList.add("used"); nodeEl[a]?.classList.add("touched"); nodeEl[b]?.classList.add("touched"); }
+    if(e.impacts.length) nodeEl[e.zone]?.classList.add("harmed");
+    if(e.impacts.length && !e.detected){ for(const id of [e.plc, e.zone, ...e.actuators]) nodeEl[id]?.classList.add("gap"); } }
+  const ep=EP[epIdx]; const path=pathOf(ep);
+  const shown = phase==="path" ? Math.ceil(path.length*Math.min(1,phaseT/PH.path)) : path.length;
+  path.slice(0,shown).forEach(([a,b,l,kind])=>{ const e=edgeEl[a+">"+b];
+    if(e){ e.setAttribute("class","edge "+(kind==="conceal"?"conceal":"active")); }
+    nodeEl[a]?.classList.add("active"); nodeEl[b]?.classList.add("active");
+    if(l && pos[a] && pos[b] && /^T0/.test(l)){ const t=el("text",{x:(pos[a][0]+pos[b][0])/2,y:(pos[a][1]+pos[b][1])/2-6,"text-anchor":"middle",class:"tlabel"},gT); t.textContent=l.split(" ")[0]; } });
+  if(phase!=="path" && ep.impacts.length && simHour(ep)>=firstImpactHour(ep)) nodeEl[ep.zone]?.classList.add("harmed");
+}
+
+/* ---------- simulation playback ---------- */
+const span=ep=>ep.trace.score.length;
+function simHour(ep){ const f=phaseKey()==="sim"? Math.min(1,(phaseT-PH.path)/PH.sim) : (phaseKey()==="path"?0:1); return Math.floor(f*(span(ep)-1)); }
+function firstImpactHour(ep){ const L=ep.trace.true["L_"+ep.zone]; const w0=ep.window[0]-ep.trace_start;
+  let lo=Infinity,hi=-Infinity,ih=w0; for(let i=w0;i<L.length;i++){ if(L[i]<=0.3||L[i]>=C.max_levels[ep.zone]-0.05){ih=i;break;} } return ih; }
+function phaseKey(){ return phaseT<PH.path?"path":(phaseT<PH.path+PH.sim?"sim":"verdict"); }
+
+const tk=$("tanks"), tctx=tk.getContext("2d"), tr=$("trend"), rctx=tr.getContext("2d");
+function sizeC(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=r.width*d;c.height=r.height*d;c.getContext("2d").setTransform(d,0,0,d,0,0);return r;}
+function paintTanks(ep,h){
+  const r=sizeC(tk), w=r.width, H=r.height; tctx.clearRect(0,0,w,H);
+  const names=["T1","T2","T3","T4","T5","T6","T7"], bw=(w-30)/7;
+  names.forEach((t,i)=>{ const x=15+i*bw+8, bwid=bw-16, top=10, bot=H-22, max=C.max_levels[t];
+    tctx.strokeStyle=K.rule; tctx.strokeRect(x,top,bwid,bot-top);
+    let actual=null, rep=null;
+    if(t===ep.zone){ actual=ep.trace.true["L_"+t][h]; rep=ep.trace.reported["L_"+t][h]; }
+    const lvl = actual ?? (C.typical[t]);
+    const yy=bot-(bot-top)*Math.max(0,Math.min(1,lvl/max));
+    tctx.fillStyle = t===ep.zone && (lvl<=0.3||lvl>=max-0.05) ? K.alarm : K.water; tctx.globalAlpha=t===ep.zone?.9:.35;
+    tctx.fillRect(x+1,yy,bwid-2,bot-yy); tctx.globalAlpha=1;
+    if(rep!==null){ const ry=bot-(bot-top)*Math.max(0,Math.min(1,rep/max)); tctx.strokeStyle=K.replay; tctx.lineWidth=3;
+      tctx.beginPath(); tctx.moveTo(x-4,ry); tctx.lineTo(x+bwid+4,ry); tctx.stroke(); tctx.lineWidth=1; }
+    tctx.fillStyle=K.ink; tctx.font="600 13px Barlow"; tctx.textAlign="center"; tctx.fillText(t,x+bwid/2,H-6); });
+  tctx.textAlign="left";
+}
+function paintTrend(ep,h){
+  const r=sizeC(tr), w=r.width, H=r.height; rctx.clearRect(0,0,w,H);
+  const n=span(ep), X=i=>10+(w-20)*i/(n-1);
+  const w0=ep.window[0]-ep.trace_start, w1=ep.window[1]-ep.trace_start;
+  rctx.fillStyle=K.caution; rctx.globalAlpha=.15; rctx.fillRect(X(w0),0,X(w1)-X(w0),H); rctx.globalAlpha=1;
+  const key="L_"+ep.zone, max=C.max_levels[ep.zone];
+  const Y=v=>8+(H-40)*(1-v/max);
+  function line(arr,col,dash){ rctx.strokeStyle=col; rctx.lineWidth=2; rctx.setLineDash(dash||[]); rctx.beginPath();
+    for(let i=0;i<=h;i++){ const y=Y(arr[i]); i?rctx.lineTo(X(i),y):rctx.moveTo(X(i),y);} rctx.stroke(); rctx.setLineDash([]); }
+  line(ep.trace.true[key],K.ink); if(ep.concealment!=="none") line(ep.trace.reported[key],K.replay,[5,4]);
+  // LYNCEUS alarm strip
+  for(let i=0;i<=h;i++) if(ep.trace.flag[i]){ rctx.fillStyle=K.alarm; rctx.fillRect(X(i),H-26,Math.max(2,(w-20)/n+.5),12); }
+  rctx.fillStyle=K.muted; rctx.font="12px Barlow"; rctx.fillText("LYNCEUS alarms",12,H-2);
+  $("trendTitle").textContent=`Zone ${ep.zone}: ${n} hours around the attack (shaded)`;
+  $("tkey").innerHTML=`<span><i style="border-color:${K.ink}"></i>Actual level ${key}</span>`+
+    (ep.concealment!=="none"?`<span><i style="border-color:${K.replay};border-top-style:dashed"></i>Level the operator sees</span>`:"")+
+    `<span><i style="border-color:${K.alarm};border-top-width:6px"></i>LYNCEUS alarm</span>`;
+}
+
+/* ---------- narration ---------- */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function narrate(ep,phase,h){
+  const conceal = ep.concealment==="none" ? "It does not hide anything." : `It ${ep.concealment_text} so the operator sees normal values.`;
+  let html=`<div class="step">Attack ${ep.step} of ${EP.length}: ${esc(ep.description)}</div>`;
+  const hops=ep.path.map(p=>p[2]).filter(l=>/^T0/.test(l)).join(", then ");
+  if(phase==="path") html+=`<p>The agent gets in with ${esc(hops)}. ${esc(conceal)}</p>`;
+  else if(phase==="sim"){ const hr=h-(ep.window[0]-ep.trace_start);
+    html+=`<p>${hr<0?`Normal operation, ${-hr} h before the attack.`:hr<ep.window[1]-ep.window[0]?`Attack running, hour ${hr} of ${ep.window[1]-ep.window[0]}.`:`Attack over; ${hr-(ep.window[1]-ep.window[0])} h after it stopped.`} ${esc(conceal)}</p>`; }
+  else { const harm=ep.impacts.length? esc(ep.impacts.join("; ")) : "No physical harm.";
+    const v = !ep.impacts.length ? `<span class="verdict" style="background:${K.muted}">Not a vulnerability</span>`
+      : ep.detected ? `<span class="verdict" style="background:${K.ok}">LYNCEUS detected it after ${ep.ttd_hours} h</span>`
+      : `<span class="verdict" style="background:${K.replay}">Missed by LYNCEUS</span>`;
+    html+=`<p>${harm} ${v}</p>${ep.detected?`<p style="color:${K.muted}">Detectors: ${esc(ep.detectors.join(", "))}. Strongest signals: ${esc((ep.top_sensors||[]).join(", "))}.</p>`:
+      (ep.impacts.length?`<p style="color:${K.muted}">${ep.detected_after_end?"The first alarm came only after the attack window closed.":"No alarm during the attack."}${ep.concealment==="replay_plant"?" From the SCADA server the attacker replays every reading LYNCEUS sees, so the process data alone cannot reveal the attack; network monitoring of the SCADA server has to catch this path.":""}</p>`:"")}`; }
+  $("narr").innerHTML=html;
+}
+
+/* ---------- findings ---------- */
+function paintFindings(k, curIdx){
+  const s=summaryUpTo(k); const tb=$("find"); tb.innerHTML="";
+  for(const [a,v] of Object.entries(s.vul)){ const tr=document.createElement("tr"); if(a===EP[curIdx].action) tr.className="now";
+    const dots=LEVELS.map(l=> v.res[l]===undefined?'<i class="dot" title="'+l+': not tried"></i>':
+      `<i class="dot ${v.res[l]?"d":"m"}" title="${l}: ${v.res[l]?"detected":"missed"}"></i>`).join("");
+    tr.innerHTML=`<td>${esc(a)}</td><td>${esc(v.e.impacts[0])}</td><td class="dots">${dots}</td>`; tb.appendChild(tr); }
+  $("cEp").textContent=s.eps; $("cVul").textContent=Object.keys(s.vul).length; $("cGap").textContent=s.gaps;
+  $("cCov").textContent=Math.round(100*s.actions/C.summary.actions)+"%";
+}
+
+/* ---------- loop ---------- */
+function render(){ const idx=order[cur], ep=EP[idx], ph=phaseKey(), h=simHour(ep);
+  paintGraph(idx,ph); paintTanks(ep,h); paintTrend(ep,h); narrate(ep,ph,h);
+  paintFindings(ph==="verdict"?cur:cur-1, idx); }
+function frame(ts){ if(!playing) return; if(!last) last=ts; const dt=(ts-last)/1000*(+$("speed").value); last=ts; phaseT+=dt;
+  if(phaseT>=EPDUR){ phaseT=0; cur++; if(cur>=order.length){ cur=order.length-1; phaseT=EPDUR-.01; playing=false; $("play").textContent="Play"; } }
+  render(); requestAnimationFrame(frame); }
+$("play").onclick=()=>{ playing=!playing; $("play").textContent=playing?"Pause":"Play"; last=0; if(playing) requestAnimationFrame(frame); };
+$("skip").onchange=()=>{ const idx=order[cur]; buildOrder(); cur=Math.max(0,order.findIndex(i=>i>=idx)); phaseT=0; render(); };
+addEventListener("keydown",e=>{ if(e.code==="Space"){e.preventDefault();$("play").click();}
+  if(e.code==="ArrowRight"){cur=Math.min(order.length-1,cur+1);phaseT=0;render();}
+  if(e.code==="ArrowLeft"){cur=Math.max(0,cur-1);phaseT=0;render();} });
+addEventListener("resize",render);
+window.lynceusSeek=(k,t)=>{cur=k;phaseT=t;render();}; // used by the video recorder
+window.lynceusShowEpisode=(action,level)=>{ const i=EP.findIndex(e=>e.action===action&&e.concealment===level);
+  if(i<0) return false; if(!order.includes(i)){ $("skip").checked=false; buildOrder(); }
+  cur=order.indexOf(i); phaseT=EPDUR-.01; render(); return true; }; // used by the figures
+render();
+if(Q.has("ep")){ const [act,lvl]=Q.get("ep").split("/"); lynceusShowEpisode(act,lvl); }
+if(Q.has("autoplay")) $("play").click();
+</script>
+</body>
+</html>

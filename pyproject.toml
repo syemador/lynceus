@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lynceus"
+version = "1.0.0"
+description = "Two-layer attack detection for industrial control systems on one machine: process and Modbus/TCP detection fused into incidents, AI agents on a local open-weight model that investigate them with cited evidence, a red-team agent against a hydraulic simulation, and Modbus honeypot decoys."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.0", "pandas>=2.2", "scikit-learn>=1.5", "scipy>=1.13", "openai>=1.50",
+  "scapy>=2.6", "pyyaml>=6.0", "wntr>=1.2", "six>=1.16", "networkx>=3.0",
+  "playwright>=1.40", "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+lynceus = "lynceus.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["lynceus*"]
+
+[tool.setuptools.package-data]
+lynceus = ["*.html", "redteam/*.html", "fonts/*"]

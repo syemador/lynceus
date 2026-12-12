@@ -1,0 +1,115 @@
+import json
+from types import SimpleNamespace
+
+import openai
+import pytest
+
+from lynceus.agents import chat as C
+from lynceus.agents.llm import RoleConfig
+
+
+def test_strip_reasoning():
+    assert C.strip_reasoning('<think>plan</think>\n{"a": 1}') == '{"a": 1}'
+    assert C.strip_reasoning("stray</think>answer") == "answer"
+    assert C.strip_reasoning("answer<think>never closed") == "answer"
+    assert C.strip_reasoning(None) == ""
+
+
+def test_parse_text_tool_calls_json_form():
+    text = '<tool_call>\n{"name": "get_alert", "arguments": {"alert_id": "A-1"}}\n</tool_call>'
+    rest, calls = C.parse_text_tool_calls(text)
+    assert rest == ""
+    assert [(c.name, c.arguments, c.error) for c in calls] == [("get_alert", {"alert_id": "A-1"}, None)]
+
+
+def test_parse_text_tool_calls_xml_form():
+    text = ("<tool_call>\n<function=telemetry_window>\n<parameter=dataset>\nbatadal:test\n"
+            "</parameter>\n<parameter=hours>\n12\n</parameter>\n</function>\n</tool_call>")
+    rest, calls = C.parse_text_tool_calls(text)
+    assert rest == ""
+    assert calls[0].name == "telemetry_window"
+    assert calls[0].arguments == {"dataset": "batadal:test", "hours": 12}
+
+
+def test_parse_arguments_repairs_fences_and_trailing_commas():
+    assert C.parse_arguments('```json\n{"a": 1,}\n```') == ({"a": 1}, None)
+    assert C.parse_arguments("{'a': 1}") == ({"a": 1}, None)
+    args, err = C.parse_arguments("not json")
+    assert args is None and "not valid JSON" in err
+
+
+def test_fit_messages_elides_oldest_tool_results():
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    for i in range(3):
+        msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": str(i)}]},
+                 {"role": "tool", "tool_call_id": str(i), "content": str(i) * 5000}]
+    out = C.fit_messages(msgs, 8000)
+    tool = [m["content"] for m in out if m["role"] == "tool"]
+    assert tool[0] == C.ELIDED and tool[1] == C.ELIDED and tool[2] == "2" * 5000
+    assert out[:2] == msgs[:2]
+    assert msgs[3]["content"] == "0" * 5000  # the caller's list is left as it was
+
+
+class _Capture:
+    def __init__(self, failures=0):
+        self.kwargs, self.calls, self.failures = None, 0, failures
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kw):
+        self.calls += 1
+        if self.calls <= self.failures:
+            err = openai.APIConnectionError.__new__(openai.APIConnectionError)
+            Exception.__init__(err, "Connection error.")
+            raise err
+        self.kwargs = kw
+        msg = SimpleNamespace(content="<think>x</think>ok", tool_calls=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+
+LOCAL = RoleConfig(model="m", temperature=0.7, top_p=0.8, presence_penalty=1.5, seed=7, max_tokens=4096,
+                   extra_body={"top_k": 20, "chat_template_kwargs": {"enable_thinking": False}})
+
+
+def test_complete_sends_sampling_and_extra_body():
+    client = _Capture()
+    reply = C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None)
+    assert reply.content == "ok" and reply.tool_calls == []
+    kw = client.kwargs
+    assert kw["temperature"] == 0.7 and kw["seed"] == 7 and kw["top_p"] == 0.8
+    assert kw["max_tokens"] == 4096
+    assert kw["extra_body"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in kw and "tools" not in kw
+
+
+def test_complete_retries_connection_errors():
+    client = _Capture(failures=2)
+    reply = C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None, backoff=0)
+    assert reply.content == "ok" and client.calls == 3
+
+
+def test_complete_gives_up_after_the_last_retry():
+    client = _Capture(failures=5)
+    with pytest.raises(openai.APIConnectionError):
+        C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None, retries=2, backoff=0)
+
+
+def test_complete_trims_harder_when_the_server_reports_a_full_context():
+    class _Full(_Capture):
+        def _create(self, **kw):
+            self.calls += 1
+            if self.calls == 1:
+                err = openai.BadRequestError.__new__(openai.BadRequestError)
+                Exception.__init__(err, "the request exceeds the available context size")
+                raise err
+            self.kwargs = kw
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=SimpleNamespace(content="ok", tool_calls=None))])
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    for i in range(4):
+        msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": str(i)}]},
+                 {"role": "tool", "tool_call_id": str(i), "content": "x" * 40000}]
+    cfg = RoleConfig(model="m", context_tokens=16384 + 8192)
+    client = _Full()
+    assert C.complete(client, cfg, msgs, None, backoff=0).content == "ok"
+    sent = [m["content"] for m in client.kwargs["messages"] if m["role"] == "tool"]
+    assert client.calls == 2 and sent.count(C.ELIDED) == 3 and sent[-1] == "x" * 40000
