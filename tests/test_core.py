@@ -234,11 +234,6 @@ def test_tool_results_are_clipped(tmp_path):
     assert 1000 < len(tool_msg["content"]) < 1100 and tool_msg["content"].startswith("x" * 1000)
 
 
-def test_campaign_and_figures_use_the_stored_results():
-    from lynceus.redteam import agent, view
-    assert agent.OUT == view.CAMPAIGN == agent.RESULTS.with_name("campaign.json")
-
-
 def test_answers_that_are_not_objects_stay_unparsed():
     from lynceus.agents.chat import parse_arguments
     from lynceus.agents.runner import _parse_json
@@ -257,17 +252,3 @@ def test_reports_are_written_as_utf8(tmp_path):
     assert "level → 0.3 m, Δ ≥ 2" in path.read_bytes().decode("utf-8")
 
 
-def test_one_failed_investigation_does_not_lose_the_others(tmp_path):
-    from lynceus.data import batadal as B
-    from lynceus.eval_agents import evaluate
-    store = EvidenceStore(tmp_path / "e.sqlite")
-    a = B.attacks("test")[0]
-    al = Alert("batadal:test", "process", "residual", "T3", a.t_start.isoformat(),
-               a.t_end.isoformat(), 5.0, ["r"], ["L_T3"], "t")
-    store.put_alerts([al])
-    store.put_incidents(fusion.fuse([al]))
-
-    def boom(incident_id):
-        raise ConnectionError("model server went away")
-    s = evaluate(boom, store=store, limit=1)
-    assert s["failed"] == 1 and "model server went away" in s["per_attack"][0]["error"]

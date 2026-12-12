@@ -1,6 +1,6 @@
 {
   "seed": 20261212,
-  "source": "eval/results/redteam.json findings (36 harmful actions)",
+  "source": "eval/results/redteam.json at commit f43920d (the systematic campaign of December 12, 2026): 36 harmful actions",
   "actions": {
     "dev": [
       "L_T1-spoof_low",

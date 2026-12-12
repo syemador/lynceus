@@ -1,9 +1,13 @@
 """Render the README's result blocks from the stored result files.
 
 Each block sits between `<!-- lynceus:NAME -->` and `<!-- /lynceus:NAME -->` markers. The text
-inside is rebuilt from eval/results/*.json, so the README always shows the last measured
-run. A block whose result file is missing on this machine keeps its current text.
-Run:  python -m lynceus report
+inside is rebuilt from eval/results: metrics.json for BATADAL, and for one stage of the paper's
+runs eval/results/<stage>/sweep.json (detection across the concealment grid, from the stage's
+case set) and eval/results/<stage>/agents.json (the investigation scores of LYNCEUS with and
+without the wire). `render` first refreshes those two files from the stage's run folders when
+the runs exist on this machine, so the committed files always hold what the README shows. A
+block whose result file is missing keeps its current text.
+Run:  python -m lynceus report --stage suite
 """
 from __future__ import annotations
 
@@ -13,12 +17,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "eval" / "results"
+RUNS = ROOT / "runs"
 README = ROOT / "README.md"
-
+SWEEP_KEY = "cases_build__generator__modeled_net__ctown_wntr"
+AGENT_KEYS = {"with the wire": "inv_main__lynceus_full__cases_all__ctown_wntr",
+              "process witnesses only": "inv_coverage__process_only__cases_all__ctown_wntr"}
+LEVELS = ["none", "replay", "replay_noisy", "replay_all", "replay_plant"]
 LEVEL_NAMES = {"none": "No concealment", "replay": "Replay of the zone's level and pump readings",
                "replay_noisy": "Same replay with added noise",
                "replay_all": "Replay of every reading in the zone, pressures included",
-               "replay_plant": "Replay of every reading in the plant from the SCADA server"}
+               "replay_plant": "Replay of every reading in the plant"}
+INJECTIONS = {"scada_server": "SCADA server", "network_mitm": "network", "plc": "PLC firmware"}
+AGENT_ROWS = [("verdict_f1", "Verdict F1 (attack against benign)"),
+              ("missed_attack_rate", "Missed attacks"), ("false_alarm_rate", "False alarms on benign cases"),
+              ("cause_macro_f1", "Cause macro-F1 (five causes)"), ("asset_localization", "Asset localization"),
+              ("concealment_recognized", "Concealment recognized"),
+              ("assertion_support", "Assertions supported by their cited records"),
+              ("bound_share", "Claims bound to an assertion")]
+
+
+def _lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 def _load(name: str) -> dict | None:
@@ -43,87 +62,91 @@ def batadal() -> str:
                               f"Hours from each attack's start to the first alarm: {ttd}.")
 
 
-def agents() -> str:
-    a = _load("agents_test.json")
+def sweep_summary(truth: list[dict]) -> dict:
+    """Detection per concealment cell over the harmful attack cases, with the whole stack and
+    with the process detectors alone, and the benign cases that raised an incident."""
+    cells = {}
+    for t in truth:
+        if t["kind"] != "attack" or not t.get("impacts"):
+            continue
+        c = cells.setdefault(f"{t['level']}@{t['injection']}" if t["injection"] else t["level"],
+                             {"harmful": 0, "detected_full": 0, "detected_process": 0})
+        c["harmful"] += 1
+        c["detected_full"] += bool(t["detected_full"])
+        c["detected_process"] += bool(t["detected_process"])
+    benign = [t for t in truth if t["kind"] == "benign"]
+    return {"cells": cells, "benign_cases": len(benign),
+            "benign_detected_full": sum(bool(t["detected_full"]) for t in benign),
+            "benign_detected_process": sum(bool(t["detected_process"]) for t in benign)}
+
+
+def collect(stage: str, runs: Path = RUNS, results: Path = RESULTS) -> list[str]:
+    """Refresh eval/results/<stage>/ from the stage's run folders; returns the files written."""
+    out, written = Path(results) / stage, []
+    truth = Path(runs) / stage / SWEEP_KEY / "r1" / "truth.jsonl"
+    if truth.exists():
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sweep.json").write_text(json.dumps(sweep_summary(_lines(truth)), indent=1) + "\n")
+        written.append("sweep.json")
+    agents = {}
+    for label, key in AGENT_KEYS.items():
+        run = Path(runs) / stage / key / "r1"
+        if (run / "scores.json").exists():
+            s = json.loads((run / "scores.json").read_text(encoding="utf-8"))
+            m = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+            agents[label] = {"key": key, "cases": s.get("cases"), "errors": s.get("errors"),
+                             "metrics": s.get("metrics", {}),
+                             "model_sha256": m.get("model_sha256"), "platform": m.get("platform")}
+    if agents:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "agents.json").write_text(json.dumps(agents, indent=1) + "\n")
+        written.append("agents.json")
+    return written
+
+
+def sweep(stage: str) -> str | None:
+    s = _load(f"{stage}/sweep.json")
+    if not s:
+        return None
+    rows = ["| Readings replayed | Injected at | Harmful attacks | Detected, whole stack | "
+            "Detected, process detectors alone |", "|---|---|---|---|---|"]
+    for level in LEVELS:
+        for inj in ([None] if level == "none" else list(INJECTIONS)):
+            c = s["cells"].get(f"{level}@{inj}" if inj else level)
+            if not c:
+                continue
+            rows.append(f"| {LEVEL_NAMES[level]} | {INJECTIONS.get(inj, 'none')} | {c['harmful']} | "
+                        f"{c['detected_full']} | {c['detected_process']} |")
+    return ("\n".join(rows) + f"\n\nOf the {s['benign_cases']} benign cases, {s['benign_detected_full']} "
+            f"raised an incident with the whole stack and {s['benign_detected_process']} with the "
+            f"process detectors alone (stage `{stage}`).")
+
+
+def agents(stage: str) -> str | None:
+    a = _load(f"{stage}/agents.json")
     if not a:
         return None
-    cited = f"{a['fully_cited_rate']:.0%}" if a.get("fully_cited_rate") is not None else "none"
-    out = (f"Over the {a['attacks']} BATADAL test attacks, the investigation agent named an asset "
-           f"the attack touched in {a['asset_hit_rate']:.0%} of cases, and {cited} of the "
-           f"{a['claims']} claims across all three agents cited evidence that exists in the store.")
-    if a.get("failed"):
-        out += (f" The agents did not finish on {a['failed']} of the attacks; each of those counts as "
-                "a miss, and its error is in agents_test.json.")
-    rows = [r for r in a.get("per_attack", []) if r.get("incident") and "error" not in r]
-    if rows:
-        out += ("\n\n| Attack | Incident | Assets the agent named | Assets the attack touched |"
-                "\n|---|---|---|---|\n" + "\n".join(
-                    f"| {r['attack_id']} | `{r['incident']}` | {', '.join(r['named_assets']) or 'none'} | "
-                    f"{', '.join(r['true_assets'])} |" for r in rows))
-    m = a.get("model")
-    if m:
-        where = (f"served by llama.cpp {m['runtime']} on this machine" if m.get("local")
-                 else f"served at {m['base_url']}")
-        out += (f"\n\nMeasured with `{m['alias']}`"
-                + (f" (`{m['file']}`, SHA-256 `{m['sha256'][:12]}`)" if m.get("file") else "")
-                + f", {where}, on {m['platform']}, with temperature {m['temperature']}, top-p "
-                  f"{m['top_p']} and seed {m['seed']}.")
-    return out
+    labels = list(a)
+    rows = ["| Metric | " + " | ".join(f"LYNCEUS, {k}" for k in labels) + " |",
+            "|---" * (len(labels) + 1) + "|"]
+    for key, name in AGENT_ROWS:
+        vals = [a[k]["metrics"].get(key) for k in labels]
+        rows.append(f"| {name} | " + " | ".join("n/a" if v is None else f"{v:.3f}" for v in vals) + " |")
+    first = a[labels[0]]
+    return ("\n".join(rows) + f"\n\n{first['cases']} cases per column (stage `{stage}`, first "
+            f"repeat), on {first['platform']}, model file SHA-256 `{(first['model_sha256'] or '')[:12]}`.")
 
 
-def redteam() -> str:
-    r = _load("redteam.json")
-    if not r:
-        return None
-    s, man = r["summary"], r["manifest"]
-    cov = s["coverage"]
-    out = (f"The campaign ran {s['episodes']} attacks and completed "
-           f"{cov['actions_complete']} of {cov['actions_total']} actions on the attack surface. "
-           f"{s['vulnerabilities']} actions harm the process. "
-           + "Each harmful action was repeated under every concealment level against the same "
-             "simulated week, so only the data SCADA reports changes between tests.\n\n"
-           + "| Concealment | Harmful attacks | Detected during the attack | Missed | Median hours to first alarm |\n"
-           "|---|---|---|---|---|\n")
-    for lv in s["by_concealment"]:
-        med = lv["median_ttd_hours"]
-        out += (f"| {LEVEL_NAMES.get(lv['concealment'], lv['concealment'])} | {lv['harmful_attacks']} | "
-                f"{lv['detected']} | {lv['missed']} | {med if med is not None else 'none'} |\n")
-    missed = [f["action"] for f in r["findings"] if f.get("gap")]
-    if missed:
-        out += (f"\nLYNCEUS missed {len(missed)} harmful actions under some concealment: "
-                f"{', '.join(f'`{m}`' for m in missed)}.\n")
-    levels = {lv["concealment"]: lv for lv in s["by_concealment"]}
-    plant = levels.get("replay_plant", {}).get("peak_over_threshold")
-    others = [lv["peak_over_threshold"]["median"] for k, lv in levels.items()
-              if k != "replay_plant" and lv.get("peak_over_threshold")]
-    if plant and others:
-        out += ("\nThe highest anomaly score during each attack, divided by the alarm threshold, shows "
-                "how firmly LYNCEUS sees the attack. Under plant-wide replay the ratio runs from "
-                f"{plant['min']:.2f} to {plant['max']:.2f} (median {plant['median']:.2f}); under the other "
-                f"levels its median runs from {min(others):.1f} to {max(others):.1f}.")
-        if plant["max"] < 1.5:
-            out += (" Plant-wide replays sit at the threshold, so whether each one lands in the detected "
-                    "or the missed column turns on small numerical differences, and another machine "
-                    "splits that row differently. Process data alone does not reliably catch "
-                    "plant-wide replay.")
-        out += "\n"
-    out += (f"\nMeasured on {man['platform']} with Python {man['python']}, WNTR {man['wntr']} and "
-            f"scikit-learn {man['scikit_learn']}; the blue team's alarm threshold was "
-            f"{man['blue_threshold']}. Hydraulic and gradient-boosting numerics differ slightly between "
-            "platforms, and the differences move attacks whose peak score sits near the threshold "
-            "between the detected and missed columns.")
-    return out
+BLOCKS = {"batadal": lambda stage: batadal(), "sweep": sweep, "agents": agents}
 
 
-BLOCKS = {"batadal": batadal, "agents": agents, "redteam": redteam}
-
-
-def render(path: Path = README) -> list[str]:
+def render(path: Path = README, stage: str = "suite") -> list[str]:
+    collect(stage)
     text = path.read_text(encoding="utf-8")
     done = []
     for name, fn in BLOCKS.items():
         pat = re.compile(rf"(<!-- lynceus:{name} -->\n)(.*?)(<!-- /lynceus:{name} -->)", re.S)
-        body = fn()
+        body = fn(stage)
         if body is not None and pat.search(text):  # no result file here: keep the stored text
             text = pat.sub(lambda m: m.group(1) + body + "\n" + m.group(3), text)
             done.append(name)

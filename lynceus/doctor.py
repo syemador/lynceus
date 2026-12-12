@@ -84,6 +84,21 @@ def _datasets(root: Path = ROOT) -> Check:
                  "python -m lynceus fetch" if bad else "")
 
 
+def _dhalsim() -> Check:
+    from .dhalsim.fetch import verify
+    bad = verify()
+    return Check("dhalsim", not bad, f"missing: {bad[0]}" + (f" and {len(bad) - 1} more" if len(bad) > 1 else "")
+                 if bad else "C-Town archive verified, needed members extracted",
+                 "python -m lynceus fetch --dhalsim" if bad else "")
+
+
+def _blue() -> Check:
+    from .redteam import blue
+    ok = blue.MODEL.exists()
+    return Check("blue team", ok, "fitted on simulated normal weeks" if ok else "not fitted yet",
+                 "" if ok else 'python -c "from lynceus.redteam import blue; blue.train()"')
+
+
 def run_checks(full_hash: bool = False, start_server: bool = True, model: bool = True,
                log=print) -> list[Check]:
     """All checks. model=False (setup --no-model) leaves the model server and file out."""
@@ -91,7 +106,7 @@ def run_checks(full_hash: bool = False, start_server: bool = True, model: bool =
     from . import localmodel as LM
     from .agents.llm import client_for, load_roles
 
-    checks = [_python(), _packages(), _datasets()]
+    checks = [_python(), _packages(), _datasets(), _dhalsim(), _blue()]
     cfg = LM.load_server_config()
     roles = load_roles()
     local = LM.uses_local_server(cfg, [r.base_url for r in roles.values()])

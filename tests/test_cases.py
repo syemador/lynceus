@@ -242,8 +242,15 @@ def test_redteam_page_reads_a_case_set(built, tmp_path):
     # the historian replays the level that the plant no longer has
     assert eps[1]["trace"]["true"]["L_T1"] != eps[1]["trace"]["reported"]["L_T1"]
     assert data["summary"]["actions"] == 1
-    old = view.export(out=tmp_path / "campaign.html")  # the stored campaign still renders
-    assert "const C = {" in old.read_text(encoding="utf-8")
+
+
+def test_redteam_page_without_a_case_set_says_how_to_build_one(tmp_path, monkeypatch):
+    import pytest
+    from lynceus.redteam import view
+    assert view.latest_cases(tmp_path) is None
+    monkeypatch.setattr(view, "latest_cases", lambda runs=None: None)
+    with pytest.raises(FileNotFoundError, match="cases_build"):
+        view.export(out=tmp_path / "page.html")
 
 
 # ---------- benign events ----------

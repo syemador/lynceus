@@ -49,41 +49,11 @@ def kind_of(action: str) -> str:
 
 
 def make_split() -> dict:
-    """Stratified, seeded split of the harmful actions: one per kind for development, the rest
-    for evaluation, and two per kind of the evaluation actions for the core set."""
-    findings = json.loads((ROOT / "eval" / "results" / "redteam.json").read_text())["findings"]
-    harmful = sorted(f["action"] for f in findings)
-    rng = np.random.default_rng(SPLIT_SEED)
-    by_kind: dict[str, list[str]] = {}
-    for a in harmful:
-        by_kind.setdefault(kind_of(a), []).append(a)
-    dev, ev, core = [], [], []
-    for k in sorted(by_kind):
-        acts = list(by_kind[k])
-        rng.shuffle(acts)
-        dev.append(acts[0])
-        rest = sorted(acts[1:])
-        ev += rest
-        pick = list(rest)
-        rng.shuffle(pick)
-        core += pick[:2]
-    from lynceus.store import EvidenceStore
-    from lynceus.data import batadal as B
-    store = EvidenceStore()
-    bat = {}
-    for split, name in (("train2", "dev"), ("test", "eval")):
-        atk = B.attacks(split)
-        inc = store.list_incidents(f"batadal:{split}", limit=5000)
-        benign = [i["incident_id"] for i in inc
-                  if not any(i["t_start"] <= a.t_end.isoformat() and i["t_end"] >= a.t_start.isoformat()
-                             for a in atk)]
-        bat[name] = {"split": split, "attacks": len(atk), "benign_incidents": sorted(benign)}
-    return {"seed": SPLIT_SEED, "source": "eval/results/redteam.json findings (36 harmful actions)",
-            "actions": {"dev": sorted(dev), "eval": sorted(ev), "core": sorted(core)},
-            "variants": [f"{lv}@{inj}" if inj else lv for lv, inj in VARIANTS],
-            "benign": {"types": BENIGN, "per_type": BENIGN_PER_TYPE},
-            "sim_seed_ranges": {"dev": [10000, 10999], "eval": [20000, 20999]},
-            "dhalsim": DHALSIM, "batadal": bat}
+    """The split is sealed in case_split.json and never regenerated. Its 36 harmful actions came
+    from the systematic campaign of December 12, 2026 (eval/results/redteam.json at commit
+    f43920d): one action per kind went to development, the rest to evaluation, and two per kind
+    of the evaluation actions to the core set, drawn with SPLIT_SEED."""
+    raise FileNotFoundError(f"{SPLIT} is missing; restore it from git instead of drawing a new split")
 
 
 def case_counts(sp: dict) -> dict:

@@ -61,7 +61,7 @@ from ..ctnet.params import NetParams
 from ..ctnet.views import concealed_columns, make_views
 from ..detect.modbus_pcap import parse_pcap
 from ..network import INP
-from ..redteam import agent as RA
+from ..redteam import impact as RI
 from ..redteam import blue as B
 from ..redteam import sim
 from ..redteam.plant import PLCS, attack_surface
@@ -134,7 +134,7 @@ def _surface() -> dict:
 def attack_of(spec) -> dict:
     a = _surface()[spec.action]
     return {"action": a.action_id, "kind": a.kind, "intent": a.intent, "plc": a.plc,
-            "zone": a.zone, "actuators": RA._actuators(a), "t0": T0, "t1": T1}
+            "zone": a.zone, "actuators": RI.actuators(a), "t0": T0, "t1": T1}
 
 
 def physics(spec) -> dict:
@@ -213,7 +213,7 @@ def _truth(spec, ph: dict, flags: pd.DataFrame, peak: float) -> dict:
         assets = sorted(set(att["actuators"]) | {att["zone"], att["plc"]} | ({sender} - {None}))
         falsified = concealed_columns(att["zone"], spec.level)
         extent = {"none": "none", "replay_plant": "plant"}.get(spec.level, "zone")
-        impacts = RA._impact(ph["true"], ph["extra"], ph["base"], ph["base_extra"], a,
+        impacts = RI.impact(ph["true"], ph["extra"], ph["base"], ph["base_extra"], a,
                              att["actuators"])
         window = WINDOW
     else:

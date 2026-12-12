@@ -1,18 +1,21 @@
 """Command line.
 
-  python -m lynceus setup [--no-model]          datasets, model server, model file, browser, setup check
-  python -m lynceus reproduce [--skip STEP ...] every result, figure and the video, then the README
-  python -m lynceus fetch [--force]             download the datasets into data/raw/ and check their hashes
-  python -m lynceus build                       fit detectors, fill the evidence store, write metrics
+  python -m lynceus setup [--no-model] [--no-dhalsim]
+                                              datasets, blue team, model server, both model files,
+                                              browser, setup check
+  python -m lynceus reproduce [--stage S] [--skip STEP ...]
+                                              one stage of the paper's runs, its draft, the figures,
+                                              the video and the README (stage suite by default)
+  python -m lynceus fetch [--force] [--dhalsim] download the datasets into data/raw/ and check them
+  python -m lynceus build                       fit the BATADAL detectors, fill the evidence store, write metrics
   python -m lynceus incidents [--dataset D]     list ranked incidents
   python -m lynceus investigate INCIDENT_ID     run triage, investigation and explanation
-  python -m lynceus eval-agents [--limit N]     run the agents on every BATADAL test attack
   python -m lynceus pcap BASELINE.pcap SUSPECT.pcap   Modbus/TCP detection on captures
   python -m lynceus demo                        write the live attack view to demo/lynceus_live.html
-  python -m lynceus figures                     photograph the pages into docs/*.png for the README
-  python -m lynceus report                      rebuild the README result tables from eval/results
-  python -m lynceus redteam [--video]
-                                              red-team campaign on the simulated plant, played as a video
+  python -m lynceus redteam [--cases DIR] [--video]
+                                              the attack sweep of a case set as a page, and as a video
+  python -m lynceus figures [--cases DIR]       photograph the pages into docs/*.png for the README
+  python -m lynceus report [--stage S]          rebuild the README result blocks
   python -m lynceus doctor [--full]             check the setup, including a tool call to the model
   python -m lynceus model install|start|stop|status [--model main|small]
                                               a local model server (llama.cpp) and its model file
@@ -46,11 +49,16 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("setup", help="install everything LYNCEUS needs on this machine")
     q.add_argument("--no-model", action="store_true", help="skip the model server and model file")
     q.add_argument("--no-browser", action="store_true", help="do not install a browser for figures")
-    q = sub.add_parser("reproduce", help="rebuild every result, figure and the video")
+    q.add_argument("--no-dhalsim", action="store_true",
+                   help="skip the DHALSIM C-Town archive (8.1 GB), which only the DHALSIM keys need")
+    q = sub.add_parser("reproduce", help="one stage of the paper's runs, then figures, video, README")
+    q.add_argument("--stage", choices=STAGES, default="suite")
     q.add_argument("--skip", nargs="*", default=[], metavar="STEP",
-                   help="steps to leave out: verify build redteam agents figures video report")
+                   help="steps to leave out: verify build phase draft figures video report")
     q = sub.add_parser("fetch", help="download the datasets and check their hashes")
     q.add_argument("--force", action="store_true", help="download every file again")
+    q.add_argument("--dhalsim", action="store_true",
+                   help="also download the DHALSIM C-Town archive (8.1 GB) and extract what the keys read")
     sub.add_parser("build")
     q = sub.add_parser("incidents")
     q.add_argument("--dataset", default=None)
@@ -58,20 +66,19 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("investigate")
     q.add_argument("incident_id")
     q.add_argument("--force", action="store_true", help="investigate even if triage dismisses")
-    q = sub.add_parser("eval-agents")
-    q.add_argument("--limit", type=int, default=None,
-                   help="only the first N attacks, as a smoke test; the stored result stays")
     q = sub.add_parser("pcap")
     q.add_argument("baseline")
     q.add_argument("suspect")
     sub.add_parser("demo")
-    q = sub.add_parser("figures", help="render the README figures from the stored results")
+    q = sub.add_parser("figures", help="photograph the live view and a case set's sweep for the README")
     q.add_argument("--browser", default=None, help="path to a Chromium-family browser")
-    sub.add_parser("report", help="rebuild the README result tables from eval/results")
-    q = sub.add_parser("redteam")
+    q.add_argument("--cases", default=None, help="case set folder; the newest one by default")
+    q = sub.add_parser("report", help="rebuild the README result blocks")
+    q.add_argument("--stage", choices=STAGES, default="suite")
+    q = sub.add_parser("redteam", help="the attack sweep of a case set as a page, and as a video")
+    q.add_argument("--cases", default=None, help="case set folder; the newest one by default")
     q.add_argument("--video", action="store_true", help="also render demo/lynceus_redteam.mp4")
     q.add_argument("--browser", default=None, help="path to a Chrome or Chromium binary for --video")
-    q.add_argument("--retrain", action="store_true", help="refit the blue team on fresh normal runs")
     q = sub.add_parser("doctor", help="check the setup, including a tool call to the model")
     q.add_argument("--full", action="store_true", help="recompute the model file's SHA-256")
     q.add_argument("--no-start", action="store_true", help="do not start the model server")
@@ -133,15 +140,19 @@ def main(argv=None):
 
     if a.cmd == "setup":
         from .reproduce import setup
-        raise SystemExit(setup(model=not a.no_model, browser=not a.no_browser))
+        raise SystemExit(setup(model=not a.no_model, browser=not a.no_browser,
+                               dhalsim=not a.no_dhalsim))
 
     elif a.cmd == "reproduce":
         from .reproduce import reproduce
-        reproduce(skip=set(a.skip))
+        reproduce(skip=set(a.skip), stage=a.stage)
 
     elif a.cmd == "fetch":
         from .fetch import fetch
         fetch(force=a.force)
+        if a.dhalsim:
+            from .dhalsim.fetch import fetch as fetch_dhalsim
+            fetch_dhalsim()
 
     elif a.cmd == "build":
         from .pipeline import build
@@ -167,11 +178,6 @@ def main(argv=None):
         path = save_markdown(rep, ROOT / "demo" / "reports")
         print(path.read_text(encoding="utf-8"))
 
-    elif a.cmd == "eval-agents":
-        from .eval_agents import run
-        s = run(limit=a.limit)
-        print(json.dumps({k: v for k, v in s.items() if k != "model"}, indent=2, default=str))
-
     elif a.cmd == "pcap":
         from .detect.modbus_pcap import Baseline, detect, parse_pcap
         base = Baseline.learn(parse_pcap(a.baseline))
@@ -185,25 +191,17 @@ def main(argv=None):
 
     elif a.cmd == "figures":
         from .figures import render_figures
-        for path in render_figures(browser=a.browser):
+        for path in render_figures(browser=a.browser, cases=Path(a.cases) if a.cases else None):
             print(f"figure: {path}")
 
     elif a.cmd == "report":
         from .report import render
-        print("README blocks rendered: " + ", ".join(render()))
+        print("README blocks rendered: " + ", ".join(render(stage=a.stage)))
 
     elif a.cmd == "redteam":
-        from .redteam import blue as BT
-        from .redteam.agent import Campaign
         from .redteam.view import export as export_view
-        b = BT.train() if a.retrain else BT.load()
-        camp = Campaign(b)
-        s = camp.systematic()
-        camp.save(planner="systematic")
-        print(f"results: {camp.save_results('systematic')}")
-        print(f"\n{s['episodes']} attacks run, {s['coverage']['actions_complete']}/{s['actions']} actions covered, "
-              f"{s['vulnerabilities']} vulnerabilities, {s['gaps']} missed by LYNCEUS under some concealment")
-        print(f"video page: {export_view()}")
+        page = export_view(Path(a.cases) if a.cases else None)
+        print(f"sweep page: {page}")
         if a.video:
             from .redteam.video import record
             print(f"video: {record(browser=a.browser)}")

@@ -1,8 +1,9 @@
-"""Export the red-team sweep as a page that plays like a video: demo/lynceus_redteam.html.
+"""Export the attack sweep of a case set as a page that plays like a video:
+demo/lynceus_redteam.html.
 
-`export` reads either the stored campaign (eval/results/campaign.json, the default) or, given
-`cases=`, a case set folder written by `lynceus/cases/build.py`. From a case set the page shows
-every attack case in spec order: the action's path through the plant, the zone's actual readings
+`export` reads a case set folder written by `lynceus/cases/build.py`; `latest_cases` finds the
+newest WNTR case set the experiment harness built (suite first, then E1, then smoke). The page
+shows every attack case in spec order: the action's path through the plant, the zone's actual readings
 and the readings the historian reports (traces.jsonl), the residual score with the hourly flag of
 any detector, and the truth record's impacts and detection (truth.jsonl). An episode's concealment
 is the case's replay level and `injection` names where the replay happens.
@@ -18,7 +19,6 @@ from ..htmlkit import inline_fonts
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = Path(__file__).resolve().parent / "view_template.html"
 OUT = ROOT / "demo" / "lynceus_redteam.html"
-CAMPAIGN = ROOT / "eval" / "results" / "campaign.json"
 TANKS = [f"T{i}" for i in range(1, 8)]
 MAX_LEVELS = {"T1": 6.5, "T2": 5.9, "T3": 6.75, "T4": 4.7, "T5": 4.5, "T6": 5.5, "T7": 5.0}
 ACTUATORS = {a for s in PLCS.values() for a in s["controls"]}
@@ -110,12 +110,25 @@ def page_from_cases(cases_root: Path) -> dict:
     return {"summary": summary, "planner": "case sweep", "episodes": eps, "variants": variants}
 
 
-def export(campaign: Path = CAMPAIGN, out: Path = OUT, cases: Path | None = None) -> Path:
-    """Write the page from the stored campaign, or from a case set folder when `cases` is given."""
-    if cases is not None:
-        data = page_from_cases(cases)
-    else:
-        data = json.loads(Path(campaign).read_text())
+CASES_KEY = "cases_build__generator__modeled_net__ctown_wntr"
+
+
+def latest_cases(runs: Path = ROOT / "runs") -> Path | None:
+    """The newest WNTR case set in the harness's run folders: suite, then E1, then smoke."""
+    for stage in ("suite", "e1", "smoke"):
+        root = Path(runs) / stage / CASES_KEY / "r1"
+        if (root / "truth.jsonl").exists() and (root / "traces.jsonl").exists():
+            return root
+    return None
+
+
+def export(cases: Path | None = None, out: Path = OUT) -> Path:
+    """Write the page from a case set folder, by default the newest one the harness built."""
+    cases = cases or latest_cases()
+    if cases is None:
+        raise FileNotFoundError("no case set yet: build one with "
+                                f"python -m lynceus run {CASES_KEY} --stage smoke --repeat 1")
+    data = page_from_cases(cases)
     eps = data["episodes"]
     typical = {t: round(MAX_LEVELS[t] * 0.55, 2) for t in TANKS}
     page = {"summary": data["summary"], "planner": data["planner"], "episodes": eps,

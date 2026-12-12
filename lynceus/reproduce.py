@@ -1,12 +1,14 @@
-"""One command for the whole evaluation, from downloads to the README:
+"""One command for the paper's results at one stage, from the dataset check to the README:
 
-    python -m lynceus reproduce                  every step, in order
+    python -m lynceus reproduce                  the suite: every run key three times, then the rest
+    python -m lynceus reproduce --stage e1       the development run of every key
     python -m lynceus reproduce --skip video     every step except the video
 
-Steps: verify (dataset hashes; no download), build (detectors and metrics), redteam
-(campaign on the simulated plant), agents (the three agents on every BATADAL test attack,
-on the local model), figures (docs/*.png), video (demo/lynceus_redteam.mp4), report (README
-result blocks). Each step records itself in eval/results/manifest.json when it finishes.
+Steps: verify (the datasets, without downloading), build (the BATADAL detectors and the evidence
+store), phase (every key of eval/scope/run_keys.csv at the stage, resuming where it stopped),
+draft (scores, intervals and every float of the paper stamped "draft"), figures (docs/*.png),
+video (demo/lynceus_redteam.mp4 from the stage's case set), report (the README's result blocks).
+Each step records itself in eval/results/manifest.json when it finishes.
 """
 from __future__ import annotations
 
@@ -15,16 +17,18 @@ from typing import Callable
 
 from . import manifest
 
-STEPS = ["verify", "build", "redteam", "agents", "figures", "video", "report"]
+STEPS = ["verify", "build", "phase", "draft", "figures", "video", "report"]
+STAGES = ("smoke", "e1", "suite")
 
 
 def _verify():
     """Check the datasets without downloading: after setup, the rebuild stays on this machine."""
+    from .dhalsim.fetch import verify as verify_dhalsim
     from .fetch import verify
-    bad = verify()
+    bad = verify() + verify_dhalsim()
     if bad:
         raise RuntimeError("missing or changed dataset files: " + ", ".join(bad)
-                           + "; download them with: python -m lynceus fetch")
+                           + "; download them with: python -m lynceus fetch --dhalsim")
 
 
 def _build():
@@ -32,49 +36,51 @@ def _build():
     build()
 
 
-def _redteam():
-    from .redteam import blue as BT
-    from .redteam.agent import Campaign
-    from .redteam.view import export
-    camp = Campaign(BT.load())
-    camp.systematic()
-    camp.save(planner="systematic")
-    camp.save_results("systematic")
-    export()
+def runners_for(stage: str) -> dict[str, Callable[[], None]]:
+    """The step functions for one stage."""
+    def phase():
+        from .experiments.runner import phase as run_phase
+        run_phase(stage)
+
+    def draft():
+        from .experiments.draft import render as render_draft
+        from .experiments.runner import RUNS
+        render_draft(stage, RUNS / stage / "draft")
+
+    def figures():
+        from .figures import render_figures
+        from .redteam.view import CASES_KEY
+        from .experiments.runner import RUNS
+        render_figures(cases=_cases_of(stage, RUNS, CASES_KEY))
+
+    def video():
+        from .experiments.runner import RUNS
+        from .redteam.video import record
+        from .redteam.view import CASES_KEY, export
+        export(_cases_of(stage, RUNS, CASES_KEY))
+        record()
+
+    def report():
+        from .report import render
+        render(stage=stage)
+    return {"verify": _verify, "build": _build, "phase": phase, "draft": draft,
+            "figures": figures, "video": video, "report": report}
 
 
-def _agents():
-    from .eval_agents import run
-    run()
+def _cases_of(stage: str, runs, key: str):
+    root = runs / stage / key / "r1"
+    return root if (root / "truth.jsonl").exists() else None
 
 
-def _figures():
-    from .figures import render_figures
-    render_figures()
-
-
-def _video():
-    from .redteam.video import record
-    record()
-
-
-def _report():
-    from .report import render
-    render()
-
-
-RUNNERS: dict[str, Callable[[], None]] = {
-    "verify": _verify, "build": _build, "redteam": _redteam,
-    "agents": _agents, "figures": _figures, "video": _video, "report": _report}
-
-
-def reproduce(skip=frozenset(), log=print, runners: dict | None = None,
+def reproduce(skip=frozenset(), stage: str = "suite", log=print, runners: dict | None = None,
               manifest_path=manifest.PATH) -> list[str]:
-    """Run every step not in skip, in order. Returns the steps that ran."""
+    """Run every step not in skip, in order, for one stage. Returns the steps that ran."""
     unknown = set(skip) - set(STEPS)
     if unknown:
         raise ValueError(f"unknown steps {sorted(unknown)}; the steps are {', '.join(STEPS)}")
-    runners = runners or RUNNERS
+    if stage not in STAGES:
+        raise ValueError(f"unknown stage {stage}; the stages are {', '.join(STAGES)}")
+    runners = runners or runners_for(stage)
     ran = []
     for step in STEPS:
         if step in skip:
@@ -89,9 +95,10 @@ def reproduce(skip=frozenset(), log=print, runners: dict | None = None,
     return ran
 
 
-def setup(model: bool = True, browser: bool = True, log=print) -> int:
-    """Download the datasets, install the model server and the model file, make sure a
-    browser for the figures exists, then run the setup check. Returns its exit code."""
+def setup(model: bool = True, browser: bool = True, dhalsim: bool = True, log=print) -> int:
+    """Download the datasets, fit the blue team on simulated normal weeks, install the model
+    server with both model files, make sure a browser for the figures exists, then run the setup
+    check. Returns its exit code."""
     import subprocess
     import sys
 
@@ -102,11 +109,19 @@ def setup(model: bool = True, browser: bool = True, log=print) -> int:
     from .fetch import fetch
 
     fetch(log=log)
+    if dhalsim:
+        from .dhalsim.fetch import fetch as fetch_dhalsim
+        fetch_dhalsim(log=log)
+    from .redteam import blue
+    if not blue.MODEL.exists():
+        log("fitting the blue team on simulated normal weeks of C-Town")
+        blue.train()
     cfg = LM.load_server_config()
     local = LM.uses_local_server(cfg, [r.base_url for r in load_roles().values()])
     if local and model:
         LM.install_runtime(cfg, log)
         LM.install_model(cfg, log)
+        LM.install_model(LM.load_server_config("small"), log)
     if browser and find_browser() is None:
         log("no browser starts for the figures; installing Playwright's Chromium")
         subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=False)

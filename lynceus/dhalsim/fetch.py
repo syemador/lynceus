@@ -38,7 +38,7 @@ DEFAULT_ROOT = ROOT / "data" / "raw" / "dhalsim"
 TAIL = 262_144
 CHUNK = 1 << 22
 
-__all__ = ["fetch", "remote_members", "fetch_member", "needed", "Member", "DownloadError"]
+__all__ = ["fetch", "verify", "remote_members", "fetch_member", "needed", "Member", "DownloadError"]
 
 
 @dataclass(frozen=True)
@@ -101,7 +101,7 @@ def _inside(root: Path, name: str) -> Path:
     return dest
 
 
-def fetch(root: Path, members: str = "needed", log: Callable[[str], None] = print, *,
+def fetch(root: Path = DEFAULT_ROOT, members: str = "needed", log: Callable[[str], None] = print, *,
           url: str = URL, size: int = SIZE, md5: str = MD5) -> list[Path]:
     """Make the archive present and verified under root, then extract the chosen members
     ("needed", "all" or "none"). Returns the extracted paths, or the archive for "none"."""
@@ -143,6 +143,19 @@ def fetch(root: Path, members: str = "needed", log: Callable[[str], None] = prin
             out.append(root / info.filename)
     log(f"{ARCHIVE}: {len(out)} members ready under {root}")
     return out
+
+
+def verify(root: Path = DEFAULT_ROOT, md5: str = MD5) -> list[str]:
+    """What is missing for the DHALSIM keys, without downloading or rehashing: the verified
+    archive (its marker must match the file) and every needed member, extracted at full size."""
+    root, archive = Path(root), Path(root) / ARCHIVE
+    if not _verified(archive, md5):
+        return [f"data/raw/dhalsim/{ARCHIVE}"]
+    batches = set(pcap_batches())
+    with zipfile.ZipFile(archive) as z:
+        return [f"data/raw/dhalsim/{i.filename}" for i in z.infolist()
+                if not i.is_dir() and needed(i.filename, batches)
+                and not ((root / i.filename).exists() and (root / i.filename).stat().st_size == i.file_size)]
 
 
 # ---------------------------------------------------------------- range requests
