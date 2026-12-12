@@ -91,7 +91,7 @@ def run_agent(role: str, cfg: RoleConfig, client, tools, task: str, known_ids: s
     while True:
         offer = bool(offered) and rounds < cfg.max_tool_rounds
         reply = complete(client, cfg, messages, offered if offer and grammar else None,
-                         repair=tool_repair)
+                         repair=tool_repair, fresh=run.requests == 0)
         run.requests += 1
         if offer and (reply.tool_calls or reply.text_calls):
             rounds += 1

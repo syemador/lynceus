@@ -190,11 +190,15 @@ def _context_error() -> type:
 
 
 def complete(client, cfg, messages: list[dict], tools: list[dict] | None,
-             retries: int = 3, backoff: float = 2.0, repair: bool = True) -> Reply:
+             retries: int = 3, backoff: float = 2.0, repair: bool = True,
+             fresh: bool = False) -> Reply:
     """One chat completion with the role's sampling settings, normalized into a Reply.
 
     tools=None sends no tools field. With repair=False, arguments that are not a strict JSON
-    object come back as errors and tool calls written as text are counted, not parsed."""
+    object come back as errors and tool calls written as text are counted, not parsed.
+    fresh=True asks llama-server to compute the whole prompt instead of reusing the cache of an
+    earlier request: llama.cpp does not promise bit-identical logits across batch sizes, so a
+    conversation that starts fresh repeats exactly whatever the server served before it."""
     budget = None
     if cfg.context_tokens:
         budget = int((cfg.context_tokens - _RESERVED_TOKENS) * _CHARS_PER_TOKEN)
@@ -207,8 +211,9 @@ def complete(client, cfg, messages: list[dict], tools: list[dict] | None,
         value = getattr(cfg, name, None)
         if value is not None:
             kw[name] = value
-    if getattr(cfg, "extra_body", None):
-        kw["extra_body"] = cfg.extra_body
+    if getattr(cfg, "extra_body", None) or fresh:
+        kw["extra_body"] = {**(getattr(cfg, "extra_body", None) or {}),
+                            **({"cache_prompt": False} if fresh else {})}
     transient, too_long = _transient_errors(), _context_error()
     shrunk = False
     attempt = 0

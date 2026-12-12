@@ -379,6 +379,17 @@ def test_smoke_caps_the_rounds_and_keeps_the_answer_length(case):
     assert {kw["max_tokens"] for kw in sent} == {4096}
 
 
+def test_each_agent_starts_without_the_prompt_cache_and_reuses_it_after(case):
+    call = ("concurrent_alerts", json.dumps({"dataset": H, "t_start": t(48), "t_end": t(59)}))
+    clients = answers_now(case, roles=("triage", "explain"))
+    clients["investigate"] = Scripted([("", [call]), (json.dumps(investigation_answer(case)), [])])
+    investigate_case(case.spec, VARIANTS["lynceus_full"], case.store, ROLES, clients)
+    for role in ("triage", "investigate", "explain"):
+        sent = clients[role].sent
+        assert (sent[0].get("extra_body") or {}).get("cache_prompt") is False, role
+        assert all("cache_prompt" not in (kw.get("extra_body") or {}) for kw in sent[1:]), role
+
+
 def test_a_cut_off_answer_gets_the_repair_round_with_the_limit_named(case):
     full = json.dumps(investigation_answer(case))
     clients = answers_now(case, roles=("triage", "explain"))

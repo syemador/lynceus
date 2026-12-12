@@ -480,7 +480,8 @@ def _hydrojev_question(ctx: RunContext) -> dict:
             texts.clear()
             t0 = time.perf_counter()
             try:
-                reply = complete(client, cfg, hydrojev.question(_hydrojev_window(store, c)), None)
+                reply = complete(client, cfg, hydrojev.question(_hydrojev_window(store, c)), None,
+                                 fresh=True)
                 row = {"case_id": c["case_id"], "parsed": hydrojev.parse(reply.content)}
             except Exception as e:  # one case's failure stays in its row
                 row = {"case_id": c["case_id"], "error": f"{type(e).__name__}: {e}"}

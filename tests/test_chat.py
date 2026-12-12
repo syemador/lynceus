@@ -166,3 +166,13 @@ def test_complete_reports_a_reply_cut_off_at_the_answer_limit():
     assert C.complete(_Stopped("length"), LOCAL, msgs, None).truncated is True
     assert C.complete(_Stopped("stop"), LOCAL, msgs, None).truncated is False
     assert C.complete(_Capture(), LOCAL, msgs, None).truncated is False
+
+
+def test_a_fresh_request_turns_off_the_prompt_cache_and_keeps_the_extra_body():
+    client = _Capture()
+    C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None, fresh=True)
+    assert client.kwargs["extra_body"]["cache_prompt"] is False
+    assert client.kwargs["extra_body"]["chat_template_kwargs"] == {"enable_thinking": False}
+    C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None)
+    assert "cache_prompt" not in client.kwargs["extra_body"]
+    assert "cache_prompt" not in LOCAL.extra_body  # the role's settings stay as they were
