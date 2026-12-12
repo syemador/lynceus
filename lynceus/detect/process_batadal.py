@@ -8,8 +8,11 @@ Four detectors, all fitted on attack-free training set 1 only:
 2. control_rule  The reported pump or valve state contradicts the tank-level thresholds in
                  the controller logic (CTOWN.INP [CONTROLS]).
 3. novel_state   An actuator runs although it never ran in the baseline year.
-4. replay        A 12-hour block of a zone's readings repeats an earlier block exactly:
-                 the signature of a replay attack that hides the actual process state.
+4. replay_corr   A zone's tank level and at least one other reading track their own values
+                 of 24 or 48 hours earlier more closely than they ever did in the baseline year:
+                 the signature of a looped replay that hides the actual process state
+                 (`replay_corr_flags`). The older exact-repeat rule (`replay_flags`) stays for
+                 comparison.
 
 Thresholds and smoothing for the residual detector are tuned on training set 2, never on test.
 """
