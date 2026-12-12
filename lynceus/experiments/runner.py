@@ -403,14 +403,16 @@ def scan_store(path: Path, pattern=None) -> list[str]:
 
 
 def _token_scan(stage_dir: Path) -> list[str]:
-    """Criterion 5: no label token in the stage's stores or in any case list an agent reads."""
+    """Criterion 5: no label token in the stage's stores or in any case list an agent reads.
+    The case lists are the cases.jsonl of the case-build keys and every case_list.jsonl; the
+    cases.jsonl of any other key holds its answers, which are scored, not read."""
     pattern = _label_pattern()
     hits = []
     for db in sorted(stage_dir.glob("*/r*/*.sqlite")):
         hits += [f"5 label tokens: {db.relative_to(stage_dir).as_posix()}: {h}"
                  for h in scan_store(db, pattern)]
-    lists = [p for p in sorted(stage_dir.glob("*/r*/cases.jsonl"))
-             if (p.parent / "truth.jsonl").exists()] + sorted(stage_dir.glob("*/r*/case_list.jsonl"))
+    lists = sorted(stage_dir.glob("cases_build__*/r*/cases.jsonl")) + \
+        sorted(stage_dir.glob("*/r*/case_list.jsonl"))
     for p in lists:
         hits += [f"5 label tokens: {p.relative_to(stage_dir).as_posix()}: {h}"
                  for h in _scan_lines(p.read_text(encoding="utf-8").splitlines(), pattern)]

@@ -236,8 +236,17 @@ def test_check_reports_slow_runs_outside_writes_missing_fields_and_label_tokens(
         return {}
     _run(runs, store_key, build)
 
-    failures = R.check("smoke", key_table=[slow, leaky, nohash, store_key], runs=runs)
+    results = _spec("bat_contam__lynceus_full__renamed__batadal", smoke=1)
+
+    def answer(ctx):  # a key that writes its answers next to its own truth file
+        (ctx.out_dir / "cases.jsonl").write_text(json.dumps({"answer": {"cause": "physical_fault"}}) + "\n")
+        (ctx.out_dir / "truth.jsonl").write_text(json.dumps({"cause": "physical_fault"}) + "\n")
+        return {}
+    _run(runs, results, answer)
+
+    failures = R.check("smoke", key_table=[slow, leaky, nohash, store_key, results], runs=runs)
     text = "\n".join(failures)
+    assert "5 label tokens: bat_contam" not in text  # answers are not a case list an agent reads
     assert re.search(r"t__slow__std__d r1 .*120", text)
     assert re.search(r"t__leaky__std__d r1 .*t__slow__std__d/r1/extra\.txt", text)
     assert re.search(r"t__nohash__std__d r1 .*model", text)
