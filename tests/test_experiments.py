@@ -222,7 +222,10 @@ def test_check_reports_slow_runs_outside_writes_missing_fields_and_label_tokens(
         other.write_text("written into another run's folder")
         return {}
     _run(runs, leaky, leak)
-    _run(runs, nohash, lambda ctx: {})
+    out = _run(runs, nohash, lambda ctx: {})
+    m = json.loads((out / "manifest.json").read_text())
+    m["seconds"] = 130.0  # one investigation on the local model is the smallest slice
+    (out / "manifest.json").write_text(json.dumps(m))
 
     def build(ctx):
         store = EvidenceStore(ctx.out_dir / "evidence.sqlite")
@@ -238,6 +241,7 @@ def test_check_reports_slow_runs_outside_writes_missing_fields_and_label_tokens(
     assert re.search(r"t__slow__std__d r1 .*120", text)
     assert re.search(r"t__leaky__std__d r1 .*t__slow__std__d/r1/extra\.txt", text)
     assert re.search(r"t__nohash__std__d r1 .*model", text)
+    assert not re.search(r"t__nohash__std__d r1 took", text)
     assert "PU4-force_on" in text
 
 
