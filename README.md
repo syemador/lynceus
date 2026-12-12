@@ -471,7 +471,8 @@ flowchart LR
 - **Seeds are fixed:**
   - every case has its own simulation seed, and every concealment variant of one action shares its week;
   - the split was drawn once with seed 20261212;
-  - every model request carries seed 7.
+  - every model request carries seed 7;
+  - each agent conversation starts with its whole prompt computed afresh, because llama.cpp does not promise identical logits when it reuses an earlier request's cache, so the repeats of a run return the same model text.
 - **Development data and evaluation data stay apart:**
   - the development stages read development cases and BATADAL's training set 2;
   - the suite alone reads the evaluation cases and the BATADAL test set;
