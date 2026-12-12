@@ -2,8 +2,8 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-data/raw/
-data/processed/
+data/raw
+data/processed
 demo/reports/
 .env
 demo/lynceus_live.html
@@ -15,3 +15,4 @@ build/
 tools/
 models/
 demo/_frames/
+runs/
