@@ -15,12 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "eval" / "results"
 README = ROOT / "README.md"
 
-GAS_ORDER = ["Recon", "MFCI", "DoS", "NMRI", "CMRI", "MSCI", "MPCI"]
-GAS_NAMES = {"Recon": "Reconnaissance", "MFCI": "Malicious function code injection",
-             "DoS": "Denial of service", "NMRI": "Naive malicious response injection",
-             "CMRI": "Complex malicious response injection",
-             "MSCI": "Malicious state command injection",
-             "MPCI": "Malicious parameter command injection"}
 LEVEL_NAMES = {"none": "No concealment", "replay": "Replay of the zone's level and pump readings",
                "replay_noisy": "Same replay with added noise",
                "replay_all": "Replay of every reading in the zone, pressures included",
@@ -47,22 +41,6 @@ def batadal() -> str:
     ttd = ", ".join(f"attack {a['attack_id']}: {a['ttd_hours']} h" for a in att)
     return "\n".join(rows) + (f"\n\nOn the test set LYNCEUS detects {det} of {len(att)} attacks. "
                               f"Hours from each attack's start to the first alarm: {ttd}.")
-
-
-def gas() -> str:
-    m = _load("metrics.json")
-    if not m:
-        return None
-    g = m["gas"]
-    rows = ["| Attack class | Network-layer recall | Process-layer recall |", "|---|---|---|"]
-    for c in GAS_ORDER:
-        rows.append(f"| {GAS_NAMES[c]} ({c}) | {g['network'][c]['tpr']:.3f} | {g['process'][c]['tpr']:.3f} |")
-    e = g["either_layer_binary"]
-    return "\n".join(rows) + (
-        f"\n\nWith either layer flagging, held-out binary detection reaches recall {e['tpr']:.3f} at "
-        f"precision {e['precision']:.3f} (F1 {e['f1']:.3f}). The {g['split']['test_rows']:,} held-out "
-        f"transactions produce {g['n_alerts']:,} alerts and {g['n_incidents']} incidents, "
-        f"{g['incidents_with_both_layers']} of them with alerts from both layers.")
 
 
 def agents() -> str:
@@ -93,37 +71,17 @@ def agents() -> str:
     return out
 
 
-def honeypot() -> str:
-    h = _load("honeypot.json")
-    if not h:
-        return None
-    out = "| Probe step | The decoy's answer |\n|---|---|\n" + "\n".join(
-        f"| {s['step']} | {s['answer']} |" for s in h["session"])
-    for i in h["incidents"]:
-        out += (f"\n\nThe session raises incident `{i['incident_id']}` (score {i['score']}) from "
-                f"{i['source']}, with the detectors "
-                + ", ".join(f"`{d}`" for d in i["detectors"]) + ":\n\n"
-                + "\n".join(f"- {d}" for d in i["alerts"]))
-    start = h["clock_start"][:16].replace("T", " ")
-    out += (f"\n\nThe decoys run on a clock that starts at {start} UTC and advances one second per "
-            "reading, so every run gives the same log, register values and incident ID.")
-    return out
-
-
 def redteam() -> str:
     r = _load("redteam.json")
     if not r:
         return None
     s, man = r["summary"], r["manifest"]
     cov = s["coverage"]
-    every = all(lv["harmful_attacks"] == s["vulnerabilities"] for lv in s["by_concealment"])
-    out = (f"The {r['planner']} planner ran {s['episodes']} attacks and completed "
+    out = (f"The campaign ran {s['episodes']} attacks and completed "
            f"{cov['actions_complete']} of {cov['actions_total']} actions on the attack surface. "
            f"{s['vulnerabilities']} actions harm the process. "
-           + ("Each harmful action was repeated under every concealment level against the same "
-              "simulated week, so only the data SCADA reports changes between tests.\n\n" if every else
-              "Harmful actions were repeated under the concealment levels the planner chose, always "
-              "against the same simulated week as the action's first test.\n\n")
+           + "Each harmful action was repeated under every concealment level against the same "
+             "simulated week, so only the data SCADA reports changes between tests.\n\n"
            + "| Concealment | Harmful attacks | Detected during the attack | Missed | Median hours to first alarm |\n"
            "|---|---|---|---|---|\n")
     for lv in s["by_concealment"]:
@@ -157,8 +115,7 @@ def redteam() -> str:
     return out
 
 
-BLOCKS = {"batadal": batadal, "gas": gas, "agents": agents, "redteam": redteam,
-          "honeypot": honeypot}
+BLOCKS = {"batadal": batadal, "agents": agents, "redteam": redteam}
 
 
 def render(path: Path = README) -> list[str]:

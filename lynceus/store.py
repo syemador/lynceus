@@ -107,6 +107,26 @@ class EvidenceStore:
         q += " ORDER BY score DESC LIMIT ?"
         return [json.loads(p) for (p,) in self.db.execute(q, args + (limit,))]
 
+    def known_ids_for(self, prefixes: list[str]) -> set[str]:
+        """IDs of the records, alerts and incidents whose dataset starts with one of the
+        prefixes. Given a case's own dataset names, these are the only IDs its agents may cite."""
+        ids: set[str] = set()
+        for tbl in ("records", "alerts", "incidents"):
+            for pre in prefixes:
+                cur = self.db.execute(f"SELECT id FROM {tbl} WHERE substr(dataset, 1, ?) = ?",
+                                      (len(pre), pre))
+                ids |= {r[0] for r in cur}
+        return ids
+
+    def records_by_ids(self, ids: list[str]) -> dict[str, dict]:
+        """The records among the IDs, keyed by ID; IDs without a record are left out."""
+        out = {}
+        for i in ids:
+            r = self.get_record(i)
+            if r is not None:
+                out[i] = r
+        return out
+
     def known_ids(self) -> set[str]:
         """Every ID an agent may cite: records, alerts and incidents."""
         ids = set()

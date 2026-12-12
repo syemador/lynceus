@@ -12,7 +12,8 @@ import pandas as pd
 
 from .schema import Alert, Incident
 
-GAP = {"batadal": pd.Timedelta(hours=6), "gas": pd.Timedelta(seconds=30)}
+# hourly datasets merge alerts up to six hours apart
+GAP = {"batadal": pd.Timedelta(hours=6), "ct": pd.Timedelta(hours=6), "dh": pd.Timedelta(hours=6)}
 DEFAULT_GAP = pd.Timedelta(seconds=60)
 CROSS_LAYER_BONUS = 1.5
 

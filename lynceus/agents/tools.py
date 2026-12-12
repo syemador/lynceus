@@ -154,18 +154,12 @@ class Toolbox:
         ctx = {"dataset": key, "description": knowledge.PLANT_CONTEXT.get(key, "unknown")}
         if key == "batadal":
             ctx["zones"] = assets.ZONES
-        if key == "gas":
-            from ..data.gas import CLASSES
-            ctx["attack_classes"] = {v[0]: v[1] for v in CLASSES.values()}
         return ctx
 
-    def lookup_techniques(self, detector: str | None = None,
-                          gas_class: str | None = None) -> dict:
+    def lookup_techniques(self, detector: str | None = None) -> dict:
         ids = set()
         if detector:
             ids |= set(knowledge.DETECTOR_TECHNIQUES.get(detector, []))
-        if gas_class:
-            ids |= set(knowledge.GAS_CLASS_TECHNIQUES.get(gas_class, []))
         if not ids:
             ids = set(knowledge.TECHNIQUES)
         return {"techniques": [{"id": i, "name": knowledge.TECHNIQUES[i][0],
@@ -200,7 +194,7 @@ SCHEMAS = {
     "telemetry_window": _fn(
         "telemetry_window",
         "Records of one dataset between two ISO timestamps, evenly sampled to max_rows. "
-        "Datasets: batadal:test, batadal:train2, batadal:train1 (normal baseline), gas, honeypot.",
+        "Datasets: batadal:test, batadal:train2, batadal:train1 (normal baseline).",
         {"dataset": _S, "t_start": _S, "t_end": _S, "columns": _SL,
          "max_rows": {"type": "integer"}}, ["dataset", "t_start", "t_end"]),
     "concurrent_alerts": _fn("concurrent_alerts",
@@ -223,11 +217,10 @@ SCHEMAS = {
     "control_logic": _fn("control_logic",
                          "Controller rule for a BATADAL pump or valve (e.g. PU4, V2).",
                          {"actuator": _S}, ["actuator"]),
-    "plant_context": _fn("plant_context", "Plant description, zones and attack classes.",
+    "plant_context": _fn("plant_context", "Plant description and zones.",
                          {"dataset": _S}, ["dataset"]),
     "lookup_techniques": _fn(
         "lookup_techniques",
-        "MITRE ATT&CK for ICS techniques matching a detector name or a gas attack class "
-        "(NMRI, CMRI, MSCI, MPCI, MFCI, DoS, Recon).",
-        {"detector": _S, "gas_class": _S}, []),
+        "MITRE ATT&CK for ICS techniques matching a detector name; all techniques without one.",
+        {"detector": _S}, []),
 }

@@ -3,7 +3,7 @@
     python -m lynceus reproduce                  every step, in order
     python -m lynceus reproduce --skip video     every step except the video
 
-Steps: verify (dataset hashes; no download), build (detectors and metrics), honeypot (scripted demo), redteam
+Steps: verify (dataset hashes; no download), build (detectors and metrics), redteam
 (campaign on the simulated plant), agents (the three agents on every BATADAL test attack,
 on the local model), figures (docs/*.png), video (demo/lynceus_redteam.mp4), report (README
 result blocks). Each step records itself in eval/results/manifest.json when it finishes.
@@ -15,7 +15,7 @@ from typing import Callable
 
 from . import manifest
 
-STEPS = ["verify", "build", "honeypot", "redteam", "agents", "figures", "video", "report"]
+STEPS = ["verify", "build", "redteam", "agents", "figures", "video", "report"]
 
 
 def _verify():
@@ -30,11 +30,6 @@ def _verify():
 def _build():
     from .pipeline import build
     build()
-
-
-def _honeypot():
-    from .honeypot.demo import run_demo
-    run_demo()
 
 
 def _redteam():
@@ -69,7 +64,7 @@ def _report():
 
 
 RUNNERS: dict[str, Callable[[], None]] = {
-    "verify": _verify, "build": _build, "honeypot": _honeypot, "redteam": _redteam,
+    "verify": _verify, "build": _build, "redteam": _redteam,
     "agents": _agents, "figures": _figures, "video": _video, "report": _report}
 
 

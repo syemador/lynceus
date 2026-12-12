@@ -6,9 +6,7 @@ through replay, noisy replay and full-zone replay to find out whether hiding the
 from SCADA also hides it from LYNCEUS. A vulnerability is an action with a physical impact;
 a detection gap is a vulnerability that some concealment level carries past LYNCEUS.
 
-Two planners drive the same loop:
-  systematic  walks the surface in network order (default, needs no model)
-  llm         an OpenAI-compatible model chooses each next attack through tool calls
+The campaign walks the surface in network order and needs no model.
 """
 from __future__ import annotations
 
@@ -117,7 +115,7 @@ class Campaign:
         self.seeds = {k: SEED0 + i for i, k in enumerate(self.surface)}
         self._physics: dict[str, tuple] = {}
 
-    # ---- tools shared by both planners ----
+    # ---- campaign steps ----
     def run(self, action_id: str, concealment: str = "none") -> dict:
         a = self.surface[action_id]
         seed = self.seeds[action_id]
@@ -150,7 +148,7 @@ class Campaign:
                  "tried": sorted(self.tried[k]), "complete": self.done(k)}
                 for k, a in self.surface.items()]
 
-    # ---- planners ----
+    # ---- the campaign ----
     def systematic(self, log=print):
         for k in self.surface:
             for level in CONCEALMENT:
@@ -158,73 +156,6 @@ class Campaign:
                     break
                 ep = self.run(k, level)
                 log(_line(ep))
-        return self.summary()
-
-    def llm(self, role_cfg, client, max_steps: int = 400, log=print):
-        tools = [
-            {"type": "function", "function": {"name": "attack_surface", "description":
-             "List every attack action on the simulated plant with what has been tried.",
-             "parameters": {"type": "object", "properties": {}}}},
-            {"type": "function", "function": {"name": "run_attack", "description":
-             "Run one attack in the plant simulation for a week and report its physical "
-             "impact and whether LYNCEUS detected it.",
-             "parameters": {"type": "object", "properties": {
-                 "action_id": {"type": "string"},
-                 "concealment": {"type": "string", "enum": CONCEALMENT}},
-                 "required": ["action_id", "concealment"]}}},
-            {"type": "function", "function": {"name": "coverage", "description":
-             "How much of the attack surface is complete.",
-             "parameters": {"type": "object", "properties": {}}}},
-        ]
-        msgs = [{"role": "system", "content": RED_PROMPT},
-                {"role": "user", "content": "Start the campaign."}]
-        steps = 0
-        from ..agents.chat import clip, complete
-        calls = 0  # model requests; caps a model that answers in prose or keeps sending bad IDs
-        while (steps < max_steps and calls < role_cfg.max_tool_rounds
-               and not self.coverage()["complete"]):
-            reply = complete(client, role_cfg, msgs, tools)
-            calls += 1
-            if not reply.tool_calls:
-                msgs.append({"role": "assistant", "content": reply.content})
-                msgs.append({"role": "user", "content":
-                             f"Coverage is {json.dumps(self.coverage())}. Continue until complete."})
-                if len(msgs) > 60:
-                    msgs = msgs[:2] + _tail(msgs[2:], 40)
-                continue
-            msgs.append({"role": "assistant", "content": reply.content, "tool_calls": [
-                {"id": c.id, "type": "function",
-                 "function": {"name": c.name, "arguments": json.dumps(c.arguments or {})}}
-                for c in reply.tool_calls]})
-            for c in reply.tool_calls:
-                args = c.arguments or {}
-                if c.error:
-                    out = {"error": f"{c.error}. Send the call again with its arguments as one "
-                                    "JSON object."}
-                elif c.name == "run_attack" and args.get("action_id") in self.surface:
-                    level = args.get("concealment", "none")
-                    if level not in CONCEALMENT:
-                        out = {"error": f"unknown concealment '{level}'; use one of "
-                                        + ", ".join(CONCEALMENT)}
-                    else:
-                        ep = self.run(args["action_id"], level)
-                        steps += 1
-                        log(_line(ep))
-                        out = {k: ep[k] for k in ("step", "action", "concealment", "impacts",
-                                                  "detected", "ttd_hours", "detectors")}
-                elif c.name == "attack_surface":
-                    out = self.surface_table()
-                elif c.name == "coverage":
-                    out = self.coverage()
-                else:
-                    out = {"error": "unknown tool or action_id; valid tools: attack_surface, "
-                                    "run_attack, coverage"}
-                msgs.append({"role": "tool", "tool_call_id": c.id,
-                             "content": clip(json.dumps(out, default=str), role_cfg.max_tool_chars)})
-            if len(msgs) > 60:  # keep the context small: system prompt plus recent turns
-                msgs = msgs[:2] + _tail(msgs[2:], 40)
-        if not self.coverage()["complete"]:
-            log(f"planner stopped after {calls} model requests with coverage incomplete")
         return self.summary()
 
     def summary(self) -> dict:
@@ -285,28 +216,9 @@ class Campaign:
         return path
 
 
-def _tail(msgs: list, n: int) -> list:
-    """Last n messages, never starting on a tool result without its assistant call."""
-    out = msgs[-n:]
-    while out and out[0]["role"] == "tool":
-        out = out[1:]
-    return out
-
-
 def _line(ep: dict) -> str:
     imp = "; ".join(ep["impacts"]) or "no physical effect"
     det = (f"detected after {ep['ttd_hours']} h ({', '.join(ep['detectors'])})" if ep["detected"]
            else "missed; first alarm after the attack ended" if ep.get("detected_after_end")
            else "NOT detected")
     return f"[{ep['step']:3d}] {ep['action']:<24} {ep['concealment']:<12} {imp} | {det}"
-
-
-RED_PROMPT = """You are the red-team agent in a purple-team exercise against a SIMULATED water
-distribution plant (the C-Town EPANET model). Every action runs only inside the hydraulic
-simulation; nothing touches a physical system. The LYNCEUS blue team watches the simulated SCADA data.
-Goal: find every attack action that physically harms the process (drained or overfilled tanks,
-lost service pressure, pumps forced to cycle), and for each harmful action find out whether
-concealment (replay, replay_noisy, replay_all, replay_plant) lets it pass LYNCEUS undetected.
-Work through attack_surface, call run_attack, and keep going until coverage reports complete.
-Start each action with concealment "none"; escalate concealment only for actions that cause
-harm. Do not stop early."""

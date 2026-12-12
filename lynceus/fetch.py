@@ -48,9 +48,6 @@ DATASETS = [
            member_sha256="184dfc1581df52193b2acb79164f7ce094f2bb00b1bc2e3c2e70050095065fa5"),
     Remote(_BATADAL + "CTOWN.INP", "data/raw/batadal/CTOWN.INP",
            "9198b0bb43f551b29bfb550e206ff95f1df220118fc0068c7f130cec78d58d9e", 116999),
-    Remote("http://www.ece.uah.edu/~thm0009/icsdatasets/IanArffDataset.arff",
-           "data/raw/gas/IanArffDataset.arff",
-           "970a7bcd3949d09ac7baff11603538b142f214ee47ed70baf9efb3344f4af459", 18340346),
 ]
 
 

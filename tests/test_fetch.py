@@ -71,7 +71,6 @@ def test_dataset_list_covers_every_file_the_loaders_read():
     for name in ("BATADAL_dataset03.csv", "BATADAL_dataset04.csv", "BATADAL_test_dataset.csv",
                  "CTOWN.INP"):
         assert f"data/raw/batadal/{name}" in paths
-    assert "data/raw/gas/IanArffDataset.arff" in paths
 
 
 class _FlakyHandler(http.server.BaseHTTPRequestHandler):

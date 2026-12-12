@@ -11,9 +11,7 @@
   python -m lynceus demo                        write the live attack view to demo/lynceus_live.html
   python -m lynceus figures                     photograph the pages into docs/*.png for the README
   python -m lynceus report                      rebuild the README result tables from eval/results
-  python -m lynceus honeypot serve|probe|ingest|demo
-                                              decoy Modbus PLCs; every contact becomes an alert
-  python -m lynceus redteam [--planner llm] [--video]
+  python -m lynceus redteam [--video]
                                               red-team campaign on the simulated plant, played as a video
   python -m lynceus doctor [--full]             check the setup, including a tool call to the model
   python -m lynceus model install|start|stop|status
@@ -41,7 +39,7 @@ def main(argv=None):
     q.add_argument("--no-browser", action="store_true", help="do not install a browser for figures")
     q = sub.add_parser("reproduce", help="rebuild every result, figure and the video")
     q.add_argument("--skip", nargs="*", default=[], metavar="STEP",
-                   help="steps to leave out: verify build honeypot redteam agents figures video report")
+                   help="steps to leave out: verify build redteam agents figures video report")
     q = sub.add_parser("fetch", help="download the datasets and check their hashes")
     q.add_argument("--force", action="store_true", help="download every file again")
     sub.add_parser("build")
@@ -61,17 +59,7 @@ def main(argv=None):
     q = sub.add_parser("figures", help="render the README figures from the stored results")
     q.add_argument("--browser", default=None, help="path to a Chromium-family browser")
     sub.add_parser("report", help="rebuild the README result tables from eval/results")
-    q = sub.add_parser("honeypot")
-    hp = q.add_subparsers(dest="hp", required=True)
-    h = hp.add_parser("serve", help="run the decoy PLCs until Ctrl+C")
-    h.add_argument("--host", default="0.0.0.0")
-    h.add_argument("--port", type=int, default=5020)
-    h = hp.add_parser("probe", help="scripted self-test against a honeypot on this machine")
-    h.add_argument("--port", type=int, default=5020)
-    hp.add_parser("ingest", help="turn the honeypot log into alerts and incidents")
-    hp.add_parser("demo", help="start the decoys, probe them, ingest, list incidents")
     q = sub.add_parser("redteam")
-    q.add_argument("--planner", choices=["systematic", "llm"], default="systematic")
     q.add_argument("--video", action="store_true", help="also render demo/lynceus_redteam.mp4")
     q.add_argument("--browser", default=None, help="path to a Chrome or Chromium binary for --video")
     q.add_argument("--retrain", action="store_true", help="refit the blue team on fresh normal runs")
@@ -103,10 +91,6 @@ def main(argv=None):
             s = v["score"]
             print(f"BATADAL {split}: S={s['S']:.3f} (S_TTD={s['S_TTD']:.3f}, S_CM={s['S_CM']:.3f}), "
                   f"{v['n_alerts']} alerts, {v['n_incidents']} incidents")
-        g = r["gas"]
-        print(f"Gas pipeline held-out: either-layer F1={g['either_layer_binary']['f1']:.3f}, "
-              f"{g['n_alerts']} alerts, {g['n_incidents']} incidents "
-              f"({g['incidents_with_both_layers']} cross-layer)")
         print("metrics: eval/results/metrics.json")
 
     elif a.cmd == "incidents":
@@ -149,61 +133,15 @@ def main(argv=None):
         from .report import render
         print("README blocks rendered: " + ", ".join(render()))
 
-    elif a.cmd == "honeypot":
-        from .honeypot import ingest as HI
-        from .honeypot import probe as HP
-        from .honeypot.server import LOG, Honeypot
-        if a.hp == "serve":
-            print(f"decoy PLCs on {a.host}:{a.port} (units {', '.join(map(str, Honeypot().decoys))}); "
-                  f"log {LOG}; Ctrl+C to stop")
-            try:
-                Honeypot().serve(a.host, a.port)
-            except KeyboardInterrupt:
-                pass
-        elif a.hp == "probe":
-            for step, result in HP.run(a.port):
-                print(f"{step:<45} {result}")
-        elif a.hp == "demo":
-            from .honeypot.demo import RESULTS, run_demo
-            out = run_demo()
-            for s_ in out["session"]:
-                print(f"  {s_['step']:<45} {s_['answer']}")
-            print(f"{len(out['incidents'])} honeypot incident(s) in the evidence store")
-            for i in out["incidents"]:
-                print(f"{i['incident_id']}  score {i['score']:5.1f}  source {i['source']}  "
-                      f"{', '.join(i['detectors'])}")
-                for d in i["alerts"]:
-                    print(f"    {d}")
-            print(f"results: {RESULTS}")
-            if out["incidents"]:
-                print(f"investigate with: python -m lynceus investigate {out['incidents'][0]['incident_id']}")
-        else:
-            incs = HI.ingest(LOG)
-            print(f"{len(incs)} honeypot incident(s) in the evidence store")
-            for i in incs:
-                print(f"{i.incident_id}  score {i.score:5.1f}  source {i.asset}  "
-                      f"{', '.join(sorted({x.detector for x in i.alerts}))}")
-                for x in i.alerts:
-                    print(f"    {x.detail}")
-            if incs:
-                print(f"investigate with: python -m lynceus investigate {incs[0].incident_id}")
-
     elif a.cmd == "redteam":
         from .redteam import blue as BT
         from .redteam.agent import Campaign
         from .redteam.view import export as export_view
         b = BT.train() if a.retrain else BT.load()
         camp = Campaign(b)
-        if a.planner == "llm":
-            from .agents.llm import client_for, load_roles
-            from .localmodel import running
-            role = load_roles()["redteam"]
-            with running():
-                s = camp.llm(role, client_for(role))
-        else:
-            s = camp.systematic()
-        camp.save(planner=a.planner)
-        print(f"results: {camp.save_results(a.planner)}")
+        s = camp.systematic()
+        camp.save(planner="systematic")
+        print(f"results: {camp.save_results('systematic')}")
         print(f"\n{s['episodes']} attacks run, {s['coverage']['actions_complete']}/{s['actions']} actions covered, "
               f"{s['vulnerabilities']} vulnerabilities, {s['gaps']} missed by LYNCEUS under some concealment")
         print(f"video page: {export_view()}")

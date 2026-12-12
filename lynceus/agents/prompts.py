@@ -27,8 +27,7 @@ Role: INVESTIGATION. Work out what happened. Pivot through the evidence:
 - check the controller logic for affected pumps and valves (control_logic);
 - check whether the station's discharge pressure follows the reported pump state
   (pump_pressure_agreement);
-- look for related alerts on other assets in the same window (concurrent_alerts);
-- for the gas pipeline, compare the network-layer and process-layer classifications.
+- look for related alerts on other assets in the same window (concurrent_alerts).
 Attackers in these plants hide their actions by replaying old readings, so concealed
 signals look normal and the one signal that deviates may be the only honest witness.
 When one signal disagrees with the rest, test both explanations before choosing:

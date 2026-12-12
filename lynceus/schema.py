@@ -2,7 +2,6 @@
 
 Evidence IDs are stable strings that resolve in the EvidenceStore:
   batadal:<split>:<ISO hour>          one hourly SCADA row
-  gas:<row index>                     one gas pipeline Modbus transaction
   modbus:<capture>:<packet index>     one Modbus/TCP packet from a pcap
 """
 from __future__ import annotations

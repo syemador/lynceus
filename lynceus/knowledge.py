@@ -44,14 +44,6 @@ DETECTOR_TECHNIQUES = {
     "unusual_function": ["T0855", "T0888"],
     "rate_burst": ["T0814"],
     "exception_storm": ["T0846", "T0888"],
-    "honeypot_discovery": ["T0846", "T0888"],
-    "honeypot_read": ["T0861", "T0801"],
-    "honeypot_write": ["T0855", "T0836"],
-}
-
-GAS_CLASS_TECHNIQUES = {
-    "NMRI": ["T0856"], "CMRI": ["T0856", "T0832"], "MSCI": ["T0855", "T0831"],
-    "MPCI": ["T0836", "T0855"], "MFCI": ["T0855"], "DoS": ["T0814"], "Recon": ["T0846", "T0888"],
 }
 
 PLANT_CONTEXT = {
@@ -61,15 +53,5 @@ PLANT_CONTEXT = {
         "(rules in CTOWN.INP [CONTROLS]): PU1/PU2/PU3 at T1, V2 at T2, PU4/PU5 at T3, PU6/PU7 at "
         "T4, PU8/PU9 at T5, PU10/PU11 at T7. Readings are hourly. Columns: L_ tank level (m), "
         "F_ flow (L/s), S_ status (0/1), P_J junction pressure (m) at pump suction and discharge."),
-    "gas": (
-        "Mississippi State laboratory gas pipeline: an airtight pipe with a compressor (pump), a "
-        "pressure meter and a solenoid relief valve under PID control, polled over Modbus by the "
-        "HMI. Each record is one Modbus command or response with its network fields and, where "
-        "present, setpoint, PID parameters, control mode, pump, solenoid and pressure."),
     "modbus": "Modbus/TCP packet capture parsed into one record per request or response.",
-    "honeypot": (
-        "Modbus/TCP honeypot: decoy PLCs (PLC10 on unit 10, PLC11 on unit 11) placed on the "
-        "control network. No legitimate system is configured to contact them, so every request "
-        "comes from an attacker or a misconfigured host. Each record is one connection or request "
-        "with the source address, unit, function code, register address and written values."),
 }

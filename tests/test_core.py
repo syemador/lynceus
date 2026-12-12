@@ -24,7 +24,7 @@ def test_batadal_score_perfect_and_missed():
 
 
 def _alert(layer, t0, t1, asset="modbus-slave-4", det="d"):
-    return Alert("gas", layer, det, asset, t0, t1, 1.0, ["gas:1"])
+    return Alert("modbus", layer, det, asset, t0, t1, 1.0, ["modbus:cap:1"])
 
 
 def test_fusion_joins_layers_and_splits_on_gap():
@@ -138,38 +138,6 @@ def test_redteam_surface_and_concealment():
     assert (conceal(true, "T3", 48, 72, "none") == true).all().all()
 
 
-def test_honeypot_logs_every_request_and_raises_one_incident(tmp_path):
-    import json as _json
-
-    from lynceus.honeypot import ingest as HI
-    from lynceus.honeypot import probe as HP
-    from lynceus.honeypot.server import Honeypot
-
-    log = tmp_path / "hp.jsonl"
-    hp = Honeypot(log)
-    port = hp.start_in_thread()
-    try:
-        steps = dict(HP.run(port))
-    finally:
-        hp.stop()
-    assert steps["unit 1: read device identification"] == "exception 11"  # not a decoy unit
-    assert steps["unit 10: read device identification"].startswith("device C-Town Water")
-    assert steps["unit 10: read holding registers 0-6"].startswith("registers")
-    assert steps["unit 11: unsupported function code 90"] == "exception 1"
-    events = [_json.loads(l) for l in log.read_text().splitlines()]
-    kinds = {e["kind"] for e in events}
-    assert {"connect", "discovery", "read", "write"} <= kinds
-    write = next(e for e in events if e["function"] == 6)
-    assert write["decoy"] == "PLC10" and write["address"] == 6 and write["values"] == [900]
-    store = EvidenceStore(tmp_path / "e.sqlite")
-    incidents = HI.ingest(log, store)
-    assert len(incidents) == 1  # one source host, one burst
-    dets = {a.detector for a in incidents[0].alerts}
-    assert dets == {"honeypot_discovery", "honeypot_read", "honeypot_write"}
-    assert incidents[0].score >= 10
-    assert store.has_records(incidents[0].alerts[0].evidence[:1])
-
-
 class ScriptedClient:
     """Replies exactly as scripted: (content, [(name, raw_arguments), ...])."""
 
@@ -245,26 +213,6 @@ def test_tool_results_are_clipped(tmp_path):
     tool_msg = client.sent[1][-1]
     assert tool_msg["role"] == "tool"
     assert 1000 < len(tool_msg["content"]) < 1100 and tool_msg["content"].startswith("x" * 1000)
-
-
-def test_honeypot_demo_is_reproducible(tmp_path):
-    from lynceus.honeypot.demo import run_demo
-    runs = [run_demo(tmp_path / f"r{i}.json", tmp_path / f"log{i}.jsonl",
-                     EvidenceStore(tmp_path / f"e{i}.sqlite")) for i in range(2)]
-    assert runs[0] == runs[1]
-    assert len(runs[0]["incidents"]) == 1
-    assert runs[0]["incidents"][0]["detectors"] == ["honeypot_discovery", "honeypot_read",
-                                                    "honeypot_write"]
-
-
-def test_redteam_planner_stops_when_the_model_never_attacks():
-    from lynceus.redteam.agent import Campaign
-    camp = Campaign(SimpleNamespace(threshold=1.0))
-    client = ScriptedClient([("I will think about it first.", [])] * 3
-                            + [("", [("run_attack", '{"action_id": "nope"}')])] * 3)
-    role = RoleConfig(model="m", max_tool_rounds=6)
-    summary = camp.llm(role, client, log=lambda s: None)
-    assert len(client.sent) == 6 and summary["episodes"] == 0
 
 
 def test_campaign_and_figures_use_the_stored_results():

@@ -45,4 +45,3 @@ agents:
   triage: {max_tool_rounds: 4}
   investigate: {max_tool_rounds: 10}
   explain: {max_tool_rounds: 4}
-  redteam: {max_tool_rounds: 800}      # model requests for the whole campaign
