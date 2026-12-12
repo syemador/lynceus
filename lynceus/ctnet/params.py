@@ -63,11 +63,32 @@ class NetParams:
         return cls()
 
     @classmethod
+    def from_measured(cls, poll_seconds: float, loss: dict[str, float], delay_ms: dict[str, float],
+                      jitter_ms: float) -> "NetParams":
+        """Renderer parameters from measured link values (the DHALSIM calibration).
+
+        The measured poll period need not divide the hour, so it snaps to the nearest divisor of
+        3600 that keeps a poll on the top of every hour. A measured `scada` link joins each PLC
+        link, because every poll frame crosses both: the drop probabilities combine as
+        independent losses and the one-way delays add."""
+        divisors = [d for d in range(1, 3601) if 3600 % d == 0]
+        poll = min(divisors, key=lambda d: (abs(d - float(poll_seconds)), d))
+        s_loss, s_delay = float(loss.get("scada", 0.0)), float(delay_ms.get("scada", 0.0))
+        return cls(poll_seconds=poll,
+                   loss={p: 1.0 - (1.0 - float(loss[p])) * (1.0 - s_loss) for p in PLC_NAMES},
+                   delay_ms={p: float(delay_ms[p]) + s_delay for p in PLC_NAMES},
+                   jitter_ms=float(jitter_ms))
+
+    @classmethod
     def load(cls, path: str | Path) -> "NetParams":
         """Read a parameter file. Keys other than the four fields (a note on the source, for
-        example) are ignored."""
+        example) are ignored. A measured file, with a `scada` link or a poll period that does not
+        divide the hour, goes through `from_measured`."""
         data = json.loads(Path(path).read_text())
-        return cls(**{k: data[k] for k in FIELDS if k in data})
+        fields = {k: data[k] for k in FIELDS if k in data}
+        measured = ("scada" in fields.get("loss", {}) or "scada" in fields.get("delay_ms", {})
+                    or 3600 % int(round(float(fields.get("poll_seconds", 300)))))
+        return cls.from_measured(**fields) if measured else cls(**fields)
 
     def to_dict(self) -> dict:
         return {"poll_seconds": self.poll_seconds, "loss": dict(self.loss),

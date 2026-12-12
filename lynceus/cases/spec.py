@@ -25,7 +25,10 @@ T0, T1, DAYS = 48, 108, 7
 
 # candidate targets of each benign event type
 BENIGN_TARGETS: dict[str, list[str]] = {
-    "pump_trip": ["PU1", "PU2", "PU4", "PU5", "PU6", "PU7", "PU8", "PU9", "PU10", "PU11"],
+    # pumps that run in normal weeks (share of hours on: PU1 1.0, PU2 0.68, PU4 0.42, PU7 0.81,
+    # PU8 0.59, PU10 0.79); PU3, PU5, PU6, PU9 and PU11 stay off almost all the time, so their
+    # trips leave no trace of the event
+    "pump_trip": ["PU1", "PU2", "PU4", "PU7", "PU8", "PU10"],
     "pipe_leak": ["J280", "J269", "J300", "J256", "J289", "J415", "J302", "J306", "J307", "J317",
                   "J14", "J422"],
     "sensor_stuck": ["L_T1", "L_T2", "L_T3", "L_T4", "L_T5", "L_T6", "L_T7", "P_J280", "P_J269",

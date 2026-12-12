@@ -117,4 +117,5 @@ def run(root: Path, out: Path):
         "unanswered_poll_fraction": {k: round(v, 6) for k, v in unanswered.items()},
     }
     out.with_name(out.stem + ".detail.json").write_text(json.dumps(detail, indent=2) + "\n")
-    return _netparams_class()(**fields)
+    cls = _netparams_class()  # the file keeps the measured values; the renderer snaps and folds them
+    return cls.from_measured(**fields) if hasattr(cls, "from_measured") else cls(**fields)

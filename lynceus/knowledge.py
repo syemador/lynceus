@@ -31,6 +31,15 @@ TECHNIQUES = {
     "T0801": ("Monitor Process State", "Collecting process values to understand the plant."),
     "T0827": ("Loss of Control", "Operators can no longer command the process."),
     "T0879": ("Damage to Property", "Physical damage such as tank overflow or equipment wear."),
+    "T0804": ("Block Reporting Message",
+              "Stopping reporting messages, such as a PLC's replies to the SCADA server's polls, "
+              "from reaching their destination."),
+    "T0815": ("Denial of View",
+              "Keeping operators from seeing the process, for example by cutting the readings a "
+              "station reports."),
+    "T0889": ("Modify Program",
+              "Changing or adding a program on a controller so that it drives the process "
+              "differently."),
 }
 
 # which techniques a detector's finding is evidence for
@@ -39,6 +48,10 @@ DETECTOR_TECHNIQUES = {
     "control_rule": ["T0831", "T0836", "T0856"],
     "novel_state": ["T0855", "T0831"],
     "residual": ["T0856", "T0831", "T0836"],
+    "replay_corr": ["T0856", "T0832"],
+    "historian_wire": ["T0856", "T0832", "T0830"],
+    "modbus_write": ["T0855", "T0836"],
+    "ip_mac_change": ["T0830"],
     "unknown_master": ["T0855"],
     "new_pair": ["T0855", "T0846"],
     "unusual_function": ["T0855", "T0888"],

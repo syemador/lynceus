@@ -338,3 +338,16 @@ def test_replay_at_the_scada_server_raises_a_historian_wire_alert(tmp_path):
     assert hw[0].t_start >= "2030-01-02T00:00:00" and hw[0].t_end < "2030-01-03T00:00:00"
     writes = [a for a in alerts if a.detector == "modbus_write"]
     assert {a.asset for a in writes} == {"T3"}
+
+
+def test_measured_calibration_snaps_the_poll_and_folds_the_scada_link(tmp_path):
+    import json
+    from lynceus.ctnet.params import PLC_NAMES, NetParams
+    loss = {p: 0.0003 for p in PLC_NAMES} | {"scada": 0.0003}
+    delay = {p: 9.0 for p in PLC_NAMES} | {"scada": 9.5}
+    path = tmp_path / "net_params.json"
+    path.write_text(json.dumps({"poll_seconds": 433, "loss": loss, "delay_ms": delay, "jitter_ms": 7.96}))
+    p = NetParams.load(path)
+    assert p.poll_seconds == 450 and 3600 % p.poll_seconds == 0
+    assert p.loss["PLC4"] == 1 - (1 - 0.0003) ** 2
+    assert p.delay_ms["PLC1"] == 18.5 and p.jitter_ms == 7.96
