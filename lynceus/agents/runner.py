@@ -11,7 +11,6 @@ does; case_runner.investigate_case() runs it on a sealed case under an agent var
 from __future__ import annotations
 
 import json
-import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,23 +46,46 @@ class AgentRun:
     malformed: int = 0    # calls that could not run: bad arguments, unknown tool, text calls
     repaired: int = 0     # calls that ran only after the chat layer repaired them
     truncated: int = 0    # final answers cut off at the answer limit
+    split: int = 0        # final answers written as several JSON objects and merged
     first_output: dict | None = None   # the first answer, before the repair round
     first_errors: list[str] | None = None
 
 
-def _parse_json(text: str) -> dict:
+def parse_answer(text: str) -> tuple[dict, int]:
+    """The answer object of a reply, and how many further objects were merged into it.
+
+    The object starts at the reply's first brace; a code fence, prose before it and text after
+    it are ignored. A reply that writes its answer as several JSON objects in a row gets them
+    merged, the first value of each key winning. An object that does not close stays unparsed,
+    so an inner object is never taken for the answer."""
     text = unfence(text or "")
-    m = re.search(r"\{.*\}", text, re.S)
-    for candidate in (text, m.group(0) if m else None):
-        if not candidate:
-            continue
+    start = text.find("{")
+    dec = json.JSONDecoder()
+    try:
+        value, pos = dec.raw_decode(text, start) if start >= 0 else (None, 0)
+    except (json.JSONDecodeError, RecursionError):
+        value = None
+    if not isinstance(value, dict):
+        return {"_unparsed": text[:2000]}, 0
+    merged, extra = dict(value), 0
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text) or text[pos] != "{":
+            return merged, extra
         try:
-            value = json.loads(candidate)
+            more, pos = dec.raw_decode(text, pos)
         except (json.JSONDecodeError, RecursionError):
-            continue
-        if isinstance(value, dict):
-            return value
-    return {"_unparsed": text[:2000]}
+            return merged, extra
+        if not isinstance(more, dict):
+            return merged, extra
+        for k, v in more.items():
+            merged.setdefault(k, v)
+        extra += 1
+
+
+def _parse_json(text: str) -> dict:
+    return parse_answer(text)[0]
 
 
 def run_agent(role: str, cfg: RoleConfig, client, tools, task: str, known_ids: set[str],
@@ -127,9 +149,10 @@ def run_agent(role: str, cfg: RoleConfig, client, tools, task: str, known_ids: s
             if rounds >= cfg.max_tool_rounds:
                 messages.append({"role": "user", "content": LAST_ROUND})
             continue
-        out = _parse_json(reply.content)
+        out, extra = parse_answer(reply.content)
         errors = validate(role, out, known_ids, lookup, findings=findings)
         run.truncated += reply.truncated
+        run.split += extra > 0
         if run.first_output is None:
             run.first_output, run.first_errors = out, errors
         if errors and repairs < repair_rounds:

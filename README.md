@@ -227,6 +227,7 @@ A model served locally does not always return its tool calls in the structured f
 - malformed arguments are repaired when the fix is mechanical and otherwise sent back to the model with what was wrong;
 - a call to a tool the role does not have comes back with the list of valid tools;
 - each tool result is clipped, and the oldest tool results give way when a conversation outgrows the context window;
+- an answer written as several JSON objects in a row is merged into one, the first value of each key winning;
 - an answer cut off at the answer limit goes back to the model with the limit named, in the same repair round the validator uses.
 
 ### Case sets

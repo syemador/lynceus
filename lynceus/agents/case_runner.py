@@ -6,7 +6,7 @@ the time window), runs the variant's chain and returns what scoring reads:
     {"case_id", "variant",
      "answer": {"verdict", "cause", "affected_assets", "concealment", "techniques"},
      "roles": {role: {"output", "tool_calls", "requests", "seconds"}},
-     "tool_calls", "malformed_calls", "repaired_calls", "truncated_answers",
+     "tool_calls", "malformed_calls", "repaired_calls", "truncated_answers", "split_answers",
      "validation": {role: {"errors", "errors_before", "before", "after"}},
      "seconds"}
 
@@ -87,7 +87,8 @@ def investigate_case(case: dict, variant: Variant, store, roles: dict[str, RoleC
     t0 = time.time()
     result = {"case_id": case.get("case_id") if isinstance(case, dict) else None,
               "variant": variant.name, "answer": answer_of({}), "roles": {}, "tool_calls": 0,
-              "malformed_calls": 0, "repaired_calls": 0, "truncated_answers": 0, "validation": {}}
+              "malformed_calls": 0, "repaired_calls": 0, "truncated_answers": 0, "split_answers": 0,
+              "validation": {}}
     try:
         _run(case, variant, store, roles, clients, smoke, plant or PlantView.default(), result)
     except Exception as e:  # one case's failure never stops the key
@@ -125,6 +126,7 @@ def _run(case, variant, store, roles, clients, smoke, plant, result) -> None:
         result["malformed_calls"] += run.malformed
         result["repaired_calls"] += run.repaired
         result["truncated_answers"] += run.truncated
+        result["split_answers"] += run.split
         result["validation"][key] = {
             "errors": run.errors, "errors_before": run.first_errors,
             "before": claim_stats(role, run.first_output, known, lookup, findings),

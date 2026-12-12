@@ -390,6 +390,16 @@ def test_each_agent_starts_without_the_prompt_cache_and_reuses_it_after(case):
         assert all("cache_prompt" not in (kw.get("extra_body") or {}) for kw in sent[1:]), role
 
 
+def test_an_investigation_answer_split_in_two_objects_is_merged(case):
+    answer = investigation_answer(case)
+    tail = {"confidence": answer.pop("confidence")}
+    clients = answers_now(case, roles=("triage", "explain"))
+    clients["investigate"] = Scripted([(json.dumps(answer) + "\n" + json.dumps(tail), [])])
+    r = investigate_case(case.spec, VARIANTS["lynceus_full"], case.store, ROLES, clients)
+    assert "error" not in r and r["answer"] == EXPECTED
+    assert r["split_answers"] == 1 and r["roles"]["investigate"]["output"]["confidence"] == tail["confidence"]
+
+
 def test_a_cut_off_answer_gets_the_repair_round_with_the_limit_named(case):
     full = json.dumps(investigation_answer(case))
     clients = answers_now(case, roles=("triage", "explain"))

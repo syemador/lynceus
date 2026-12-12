@@ -242,6 +242,15 @@ def test_answers_that_are_not_objects_stay_unparsed():
     assert parse_arguments("{[1]: 2}")[0] is None
 
 
+def test_an_answer_split_into_several_objects_is_merged_and_counted():
+    from lynceus.agents.runner import parse_answer
+    assert parse_answer('{"a": 1}\n{"b": 2}\n{"a": 9, "c": 3}') == ({"a": 1, "b": 2, "c": 3}, 2)
+    assert parse_answer('Answer:\n```json\n{"a": 1}\n```') == ({"a": 1}, 0)
+    assert parse_answer('{"a": 1} and some words {after}') == ({"a": 1}, 0)
+    broken = '{"a": [1, 2]\n{"b": 2}'  # the first object never closes: no inner object is taken
+    assert "_unparsed" in parse_answer(broken)[0]
+
+
 def test_reports_are_written_as_utf8(tmp_path):
     from lynceus.agents.runner import save_markdown
     rep = {"incident_id": "I-x", "dataset": "d", "asset": "T3", "window": ["a", "b"],
