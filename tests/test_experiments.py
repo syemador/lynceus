@@ -346,6 +346,7 @@ def test_renamed_build_leaves_no_original_asset_name_in_any_payload(tmp_path):
     original = re.compile(r"(?<![A-Za-z0-9])(T3|PU4|J300|V2)(?![A-Za-z0-9])")
     assert texts and not [t for t in texts if original.search(t)]
     assert not [t for t in texts if "2017-01-16" in t]
+    assert not [t for t in texts if "batadal" in t.lower()]  # no dataset name points back either
     # the map sits next to the store, never inside it
     mp = RN.map_path(dst)
     assert mp.exists() and mp.parent == dst.parent
@@ -354,7 +355,7 @@ def test_renamed_build_leaves_no_original_asset_name_in_any_payload(tmp_path):
     assert rmap["names"]["PU4"] != "PU4" and len(set(rmap["names"].values())) == len(rmap["names"])
     # timestamps move by a whole number of weeks
     store = EvidenceStore(dst)
-    moved = [r["t"] for r in store.records_between("batadal:test", "0", "9")]
+    moved = [r["t"] for r in store.records_between("site:test", "0", "9")]
     shift = pd.Timestamp(moved[0]) - pd.Timestamp(times[0])
     assert shift.days % 7 == 0 and shift.days != 0 and shift.seconds == 0
     assert info["weeks"] * 7 == shift.days

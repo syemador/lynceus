@@ -35,7 +35,8 @@ from . import support
 WIRE_TOOLS = ("wire_values", "historian_wire_agreement", "modbus_writes", "ip_mac_changes",
               "poll_gaps")
 BASELINES = {"ct": "ct:baseline", "ctw": "ct:baseline", "dh": "dh:baseline",
-             "dhw": "dh:baseline", "batadal": "batadal:train1"}
+             "dhw": "dh:baseline", "batadal": "batadal:train1",
+             "site": "site:train1"}  # site: the renamed BATADAL copy of the contamination check
 WIRE_OF = {"ct": "ctw", "dh": "dhw"}
 HISTORIAN_OF = {w: h for h, w in WIRE_OF.items()}
 PLANT_PREFIXES = ("L_", "F_", "S_", "P_")

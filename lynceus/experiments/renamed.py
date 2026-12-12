@@ -55,8 +55,14 @@ def draw(seed: int) -> tuple[dict[str, str], int]:
     return names, int(rng.integers(260, 521))  # five to ten years later
 
 
+FAMILY = re.compile(r"(?<![A-Za-z0-9])batadal:")
+RENAMED_FAMILY = "site:"
+
+
 class Renamer:
-    """Renames asset names inside any text (L_T3 becomes L_TK47) and moves ISO timestamps."""
+    """Renames asset names inside any text (L_T3 becomes L_TK47), moves ISO timestamps, and
+    renames the dataset family (batadal:test becomes site:test), so no record ID, dataset name
+    or asset name the agents read points back at the public dataset."""
 
     def __init__(self, names: dict[str, str], weeks: int):
         self.names, self.shift = names, pd.Timedelta(weeks=weeks)
@@ -69,6 +75,7 @@ class Renamer:
         return t.strftime(f"%Y-%m-%d{sep}%H:%M" + (":%S" if stamp.count(":") == 2 else ""))
 
     def text(self, s: str) -> str:
+        s = FAMILY.sub(RENAMED_FAMILY, s)
         s = self.pattern.sub(lambda m: self.names[m.group(1)], s)
         return _STAMP.sub(lambda m: self.time(m.group(0)), s)
 
@@ -102,7 +109,7 @@ def build(store_src: Path, store_dst: Path, seed: int) -> dict:
     dst = EvidenceStore(store_dst)
     ids: dict[str, str] = {}
     try:
-        recs = [(ren.text(i), ds, ren.text(t), json.dumps(ren.value(json.loads(p))))
+        recs = [(ren.text(i), ren.text(ds), ren.text(t), json.dumps(ren.value(json.loads(p))))
                 for i, ds, t, p in src.execute("SELECT id, dataset, t, payload FROM records "
                                                "WHERE dataset LIKE 'batadal:%' ORDER BY rowid")]
         dst.db.executemany("INSERT INTO records VALUES(?,?,?,?)", recs)
@@ -167,7 +174,7 @@ def plant_view(rmap: dict):
 
 def rename_case(case: dict, rmap: dict) -> dict:
     ren = Renamer(rmap["names"], rmap["weeks"])
-    out = dict(case, window=[ren.time(w) for w in case["window"]])
+    out = dict(case, dataset=ren.text(case["dataset"]), window=[ren.time(w) for w in case["window"]])
     for k in ("entry_full", "entry_process"):
         e = dict(case[k])
         if e.get("type") == "incident":
