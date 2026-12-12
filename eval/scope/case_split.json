@@ -1,0 +1,208 @@
+{
+  "seed": 20261212,
+  "source": "eval/results/redteam.json findings (36 harmful actions)",
+  "actions": {
+    "dev": [
+      "L_T1-spoof_low",
+      "L_T5-spoof_high",
+      "PU1-thresholds-drain",
+      "PU2-force_off",
+      "PU8-force_on",
+      "V2-thresholds-overflow"
+    ],
+    "eval": [
+      "L_T1-spoof_high",
+      "L_T3-spoof_high",
+      "L_T3-spoof_low",
+      "L_T4-spoof_high",
+      "L_T4-spoof_low",
+      "L_T5-spoof_low",
+      "L_T7-spoof_high",
+      "L_T7-spoof_low",
+      "PU1-force_off",
+      "PU10-force_on",
+      "PU10-thresholds-overflow",
+      "PU11-force_on",
+      "PU11-thresholds-overflow",
+      "PU2-force_on",
+      "PU2-thresholds-drain",
+      "PU4-force_on",
+      "PU4-thresholds-overflow",
+      "PU5-force_on",
+      "PU5-thresholds-overflow",
+      "PU6-force_on",
+      "PU6-thresholds-overflow",
+      "PU7-force_on",
+      "PU7-thresholds-overflow",
+      "PU8-force_off",
+      "PU8-thresholds-drain",
+      "PU8-thresholds-overflow",
+      "PU9-force_on",
+      "V2-force_off",
+      "V2-force_on",
+      "V2-thresholds-drain"
+    ],
+    "core": [
+      "L_T3-spoof_high",
+      "L_T4-spoof_low",
+      "L_T5-spoof_low",
+      "L_T7-spoof_high",
+      "PU11-force_on",
+      "PU2-thresholds-drain",
+      "PU4-force_on",
+      "PU4-thresholds-overflow",
+      "PU5-thresholds-overflow",
+      "PU8-force_off",
+      "PU8-thresholds-drain",
+      "V2-force_off"
+    ]
+  },
+  "variants": [
+    "none",
+    "replay@scada_server",
+    "replay@network_mitm",
+    "replay@plc",
+    "replay_noisy@scada_server",
+    "replay_noisy@network_mitm",
+    "replay_noisy@plc",
+    "replay_all@scada_server",
+    "replay_all@network_mitm",
+    "replay_all@plc",
+    "replay_plant@scada_server",
+    "replay_plant@network_mitm",
+    "replay_plant@plc"
+  ],
+  "benign": {
+    "types": [
+      "pump_trip",
+      "pipe_leak",
+      "sensor_stuck",
+      "sensor_drift",
+      "demand_surge",
+      "network_loss"
+    ],
+    "per_type": {
+      "dev": 5,
+      "eval": 10
+    }
+  },
+  "sim_seed_ranges": {
+    "dev": [
+      10000,
+      10999
+    ],
+    "eval": [
+      20000,
+      20999
+    ]
+  },
+  "dhalsim": {
+    "dev": {
+      "attacks": [
+        "anomaly_ctown_output_01"
+      ],
+      "no_attack": [
+        "anomaly_ctown_output_07"
+      ],
+      "normal_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26
+      ],
+      "benign_windows": 6
+    },
+    "eval": {
+      "attacks": [
+        "anomaly_ctown_output_02",
+        "anomaly_ctown_output_03",
+        "anomaly_ctown_output_04",
+        "anomaly_ctown_output_05",
+        "anomaly_ctown_output_06"
+      ],
+      "no_attack": [
+        "anomaly_ctown_output_08"
+      ],
+      "normal_batches": [
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "benign_windows": 12
+    }
+  },
+  "batadal": {
+    "dev": {
+      "split": "train2",
+      "attacks": 7,
+      "benign_incidents": [
+        "I-3048b7c8f7",
+        "I-49204f7fdf",
+        "I-4aefd0e1ab",
+        "I-4af3b3f88c",
+        "I-509511888f",
+        "I-5f858c64ef",
+        "I-66606b8037",
+        "I-c304ba2668",
+        "I-d8fa836c89",
+        "I-d94736bdc3",
+        "I-ebea996921"
+      ]
+    },
+    "eval": {
+      "split": "test",
+      "attacks": 7,
+      "benign_incidents": [
+        "I-272e028eb8",
+        "I-87389a0566",
+        "I-c47f15eb62"
+      ]
+    }
+  }
+}

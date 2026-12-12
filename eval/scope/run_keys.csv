@@ -1,0 +1,30 @@
+key,experiment,method,protocol,domain,runs_on,dev_cases,eval_cases,smoke_slice,model_calls_max_per_case,phase_A_runs,phase_B_runs,phase_C_runs
+net_calibration__dhalsim_normal__std__ctown_dhalsim,net_calibration,dhalsim_normal,std,ctown_dhalsim,laptop CPU,,,planner-sized development slice,0,3,1,3
+cases_build__generator__modeled_net__ctown_wntr,cases_build,generator,modeled_net,ctown_wntr,laptop CPU,,,planner-sized development slice,0,3,1,3
+cases_build__ingest__recorded__ctown_dhalsim,cases_build,ingest,recorded,ctown_dhalsim,laptop CPU,8,18,planner-sized development slice,0,3,1,3
+bat_benchmark__lynceus__std__batadal,bat_benchmark,lynceus,std,batadal,laptop CPU,,,planner-sized development slice,0,3,1,3
+bat_benchmark__pasad__std__batadal,bat_benchmark,pasad,std,batadal,laptop CPU,,,planner-sized development slice,0,3,1,3
+bat_benchmark__erba_ae__std__batadal,bat_benchmark,erba_ae,std,batadal,laptop CPU,,,planner-sized development slice,0,3,1,3
+bat_benchmark__cusum__std__batadal,bat_benchmark,cusum,std,batadal,laptop CPU,,,planner-sized development slice,0,3,1,3
+det_replay_robust__lag_correlation__std__batadal,det_replay_robust,lag_correlation,std,batadal,laptop CPU,,,planner-sized development slice,0,3,1,3
+det_replay_robust__lag_correlation__cases_all__ctown_wntr,det_replay_robust,lag_correlation,cases_all,ctown_wntr,laptop CPU,108,450,planner-sized development slice,0,3,1,3
+det_coverage__pasad__cases_all__ctown_wntr,det_coverage,pasad,cases_all,ctown_wntr,laptop CPU,108,450,planner-sized development slice,0,3,1,3
+det_coverage__erba_ae__cases_all__ctown_wntr,det_coverage,erba_ae,cases_all,ctown_wntr,laptop CPU,108,450,planner-sized development slice,0,3,1,3
+det_coverage__cusum__cases_all__ctown_wntr,det_coverage,cusum,cases_all,ctown_wntr,laptop CPU,108,450,planner-sized development slice,0,3,1,3
+det_far_curve__lynceus__threshold_sweep__ctown_wntr,det_far_curve,lynceus,threshold_sweep,ctown_wntr,laptop CPU,,,planner-sized development slice,0,3,1,3
+inv_main__lynceus_full__cases_all__ctown_wntr,inv_main,lynceus_full,cases_all,ctown_wntr,laptop GPU (local model),108,450,1 development case,24,3,1,3
+inv_main__react_single__cases_core__ctown_wntr,inv_main,react_single,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,15,3,1,3
+inv_main__no_tool__cases_core__ctown_wntr,inv_main,no_tool,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,1,3,1,3
+inv_main__hydrojev_question__cases_core__ctown_wntr,inv_main,hydrojev_question,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,1,3,1,3
+inv_main__hydrojev_screen__cases_core__ctown_wntr,inv_main,hydrojev_screen,cases_core,ctown_wntr,laptop CPU,108,216,planner-sized development slice,0,3,1,3
+inv_coverage__process_only__cases_all__ctown_wntr,inv_coverage,process_only,cases_all,ctown_wntr,laptop GPU (local model),108,450,1 development case,24,3,1,3
+inv_ablation__no_hint__cases_core__ctown_wntr,inv_ablation,no_hint,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
+inv_ablation__no_ppa__cases_core__ctown_wntr,inv_ablation,no_ppa,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
+inv_ablation__no_validator__cases_core__ctown_wntr,inv_ablation,no_validator,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,21,3,1,3
+inv_ablation__no_repair__cases_core__ctown_wntr,inv_ablation,no_repair,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
+inv_onsite__no_grammar__cases_core__ctown_wntr,inv_onsite,no_grammar,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
+inv_onsite__small_model__cases_core__ctown_wntr,inv_onsite,small_model,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
+inv_paired__lynceus_full__recorded__ctown_dhalsim,inv_paired,lynceus_full,recorded,ctown_dhalsim,laptop GPU (local model),8,18,1 development case,24,3,1,3
+inv_paired__process_only__recorded__ctown_dhalsim,inv_paired,process_only,recorded,ctown_dhalsim,laptop GPU (local model),8,18,1 development case,24,3,1,3
+bat_contam__lynceus_full__original__batadal,bat_contam,lynceus_full,original,batadal,laptop GPU (local model),18,10,1 development case,24,3,1,3
+bat_contam__lynceus_full__renamed__batadal,bat_contam,lynceus_full,renamed,batadal,laptop GPU (local model),18,10,1 development case,24,3,1,3

@@ -1,0 +1,41 @@
+name,group,paper_place,shows,runs,suite_runs
+net_calibration_dhalsim_normal,own runs,Figure A1,,net_calibration__dhalsim_normal__std__ctown_dhalsim,3
+cases_build_generator,own runs,"Tables 1 and 2, Figure 3",,cases_build__generator__modeled_net__ctown_wntr,3
+cases_build_ingest,own runs,"Tables 1 and 2, Figure 3",,cases_build__ingest__recorded__ctown_dhalsim,3
+bat_benchmark_lynceus,own runs,Table A1,,bat_benchmark__lynceus__std__batadal,3
+bat_benchmark_pasad,own runs,Table A1,,bat_benchmark__pasad__std__batadal,3
+bat_benchmark_erba_ae,own runs,Table A1,,bat_benchmark__erba_ae__std__batadal,3
+bat_benchmark_cusum,own runs,Table A1,,bat_benchmark__cusum__std__batadal,3
+det_replay_robust_lag_correlation,own runs,"Figure 3, Table A1",,det_replay_robust__lag_correlation__std__batadal; det_replay_robust__lag_correlation__cases_all__ctown_wntr,6
+det_coverage_pasad,own runs,Figure 3,,det_coverage__pasad__cases_all__ctown_wntr,3
+det_coverage_erba_ae,own runs,Figure 3,,det_coverage__erba_ae__cases_all__ctown_wntr,3
+det_coverage_cusum,own runs,Figure 3,,det_coverage__cusum__cases_all__ctown_wntr,3
+det_far_curve_lynceus,own runs,Figure 4,,det_far_curve__lynceus__threshold_sweep__ctown_wntr,3
+inv_main_lynceus_full,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__lynceus_full__cases_all__ctown_wntr,3
+inv_main_react_single,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__react_single__cases_core__ctown_wntr,3
+inv_main_no_tool,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__no_tool__cases_core__ctown_wntr,3
+inv_main_hydrojev_question,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__hydrojev_question__cases_core__ctown_wntr,3
+inv_main_hydrojev_screen,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__hydrojev_screen__cases_core__ctown_wntr,3
+inv_coverage_process_only,own runs,"Figure 5, Table 6",,inv_coverage__process_only__cases_all__ctown_wntr,3
+inv_ablation_no_hint,own runs,"Tables 4, 5 and 6",,inv_ablation__no_hint__cases_core__ctown_wntr,3
+inv_ablation_no_ppa,own runs,"Tables 4, 5 and 6",,inv_ablation__no_ppa__cases_core__ctown_wntr,3
+inv_ablation_no_validator,own runs,"Tables 4, 5 and 6",,inv_ablation__no_validator__cases_core__ctown_wntr,3
+inv_ablation_no_repair,own runs,"Tables 4, 5 and 6",,inv_ablation__no_repair__cases_core__ctown_wntr,3
+inv_onsite_no_grammar,own runs,Table 6,,inv_onsite__no_grammar__cases_core__ctown_wntr,3
+inv_onsite_small_model,own runs,Table 6,,inv_onsite__small_model__cases_core__ctown_wntr,3
+inv_paired_lynceus_full,own runs,Table 7,,inv_paired__lynceus_full__recorded__ctown_dhalsim,3
+inv_paired_process_only,own runs,Table 7,,inv_paired__process_only__recorded__ctown_dhalsim,3
+bat_contam_lynceus_full,own runs,Table A1,,bat_contam__lynceus_full__original__batadal; bat_contam__lynceus_full__renamed__batadal,6
+tm_witness_grid,reading,"Table 1, p3","which witnesses survive in each concealment cell, measured on the cases",reads cases_build__generator__modeled_net__ctown_wntr,0
+cases_composition,reading,"Table 2, p6","case counts by class, coverage level and injection point",reads cases_build__generator__modeled_net__ctown_wntr; cases_build__ingest__recorded__ctown_dhalsim,0
+det_coverage_fig,reading,"Figure 3, p7",detection rate and peak score over threshold per coverage level,reads cases_build__generator__modeled_net__ctown_wntr; det_coverage__*; det_replay_robust__*__ctown_wntr,0
+det_far_fig,reading,"Figure 4, p7",undetected impact against false-alarm rate as the threshold moves,reads det_far_curve__lynceus__threshold_sweep__ctown_wntr,0
+inv_coverage_fig,reading,"Figure 5, p8",investigation accuracy per coverage level and injection point,reads inv_main__lynceus_full__cases_all__ctown_wntr; inv_coverage__process_only__cases_all__ctown_wntr,0
+inv_main_table,reading,"Table 3, p8",LYNCEUS against the baselines on the core cases,reads inv_main__*,0
+inv_support_table,reading,"Table 4, p9","citation existence and assertion support, before and after repair, and the share of claims bound to an assertion",reads inv_main__lynceus_full__cases_all__ctown_wntr; inv_ablation__no_validator__*,0
+inv_ablation_table,reading,"Table 5, p9",what each part of LYNCEUS adds,reads inv_ablation__*; inv_main__lynceus_full__*,0
+inv_onsite_table,reading,"Table 6, p10","tool-call validity, repair rate, latency and seed spread on the laptop",reads inv_main__*; inv_coverage__*; inv_ablation__*; inv_onsite__*,0
+inv_paired_table,reading,"Table 7, p10",investigation on DHALSIM's emulated network-and-process scenarios,reads inv_paired__*,0
+bat_table,reading,"Table A1, appendix","BATADAL leaderboard, detector baselines and the renamed-asset check",reads bat_benchmark__*; bat_contam__*; det_replay_robust__*__batadal,0
+net_calibration_fig,reading,"Figure A1, appendix",modeled network loss and delay against DHALSIM's,reads net_calibration__dhalsim_normal__std__ctown_dhalsim; cases_build__generator__modeled_net__ctown_wntr,0
+case_study_fig,reading,"Figure A2, appendix",one investigation transcript under plant-wide replay,reads inv_main__lynceus_full__cases_all__ctown_wntr,0
