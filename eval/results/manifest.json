@@ -1,0 +1,53 @@
+{
+  "platform": "Linux 6.18.44-fc-v1607",
+  "machine": "x86_64",
+  "python": "3.13.18",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "scipy": "1.18.1",
+    "wntr": "1.5.0",
+    "networkx": "3.7",
+    "openai": "3.66.0",
+    "scapy": "2.8.0",
+    "PyYAML": "6.0.4",
+    "playwright": "1.66.0",
+    "imageio-ffmpeg": "0.8.2"
+  },
+  "datasets": {
+    "data/raw/batadal/BATADAL_dataset03.csv": "8ca6cb851242254d2605b5a53ba3ba5009e2213a545d65396615f1ce0b426e1b",
+    "data/raw/batadal/BATADAL_dataset04.csv": "4746beab2cfcdb5e68c7fa197a7522aecb70189d61dcc3eb1f870d2ce387068b",
+    "data/raw/batadal/BATADAL_test_dataset.zip": "27e4a15eca583fca8bf133360866189f50af982899ad18b66dff70fb78d1a6fa",
+    "data/raw/batadal/CTOWN.INP": "9198b0bb43f551b29bfb550e206ff95f1df220118fc0068c7f130cec78d58d9e"
+  },
+  "model": {
+    "alias": "qwen3.6-35b-a3b",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "local": true,
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "presence_penalty": 0.0,
+    "seed": 7,
+    "extra_body": {
+      "top_k": 20,
+      "min_p": 0.0,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "platform": "Linux 6.18.44-fc-v1607",
+    "file": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+    "sha256": "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8",
+    "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+    "revision": "52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a",
+    "runtime": "b13209",
+    "context": 65536
+  },
+  "steps": {
+    "build": {
+      "finished": "2026-12-12T15:07:21",
+      "seconds": 59.3
+    }
+  }
+}
