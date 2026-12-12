@@ -293,34 +293,15 @@ def _cases_dhalsim(ctx: RunContext) -> dict:
     return _case_set_result(ctx, returned, None)
 
 
-def _bat_week(ctx: RunContext) -> dict:
-    """Smoke slice of a BATADAL benchmark: fit on the first four weeks of training set 1 and
-    score the first week of the test set, through the detector's own fit and score."""
-    from ..data import batadal as B
-    from ..metrics import batadal_score, confusion
-    train1, test = B.load("train1"), B.load("test")
-    base, week = train1.iloc[:4 * WEEK], test.iloc[:WEEK]
-    if ctx.method == "lynceus":
-        from ..detect import process_batadal as PB
-        model = PB.ResidualModel(seed=ctx.seed).fit(base)
-        pred = PB.detect(week, "test", model, base)[1]["any"]
-    else:
-        mod = importlib.import_module(f"lynceus.baselines.{ctx.method}")
-        model = mod.fit([w.drop(columns=["label"]) for w in _weeks(base)], ctx.seed)
-        s = mod.score(model, week.drop(columns=["label"]))
-        pred = (s.reindex(week.index) > model.threshold).fillna(False)
-    attacks = [a for a in B.attacks("test") if a.t_start <= week.index[-1] and a.t_end >= week.index[0]]
-    score = (batadal_score(pred.astype(bool), attacks) if attacks
-             else confusion(week["label"].values, pred.astype(bool).values))
-    return {"slice": "first week of the test set, fitted on the first four weeks of training set 1",
-            "hours": len(week), "attacks": len(attacks), "score": score}
+def _bat_split(ctx: RunContext) -> str:
+    """BATADAL's evaluation protocol scores the test set; the development stages score
+    training set 2, so phases A and B never read the test set."""
+    return "test" if ctx.split == "eval" else "train2"
 
 
 def _bat_benchmark(ctx: RunContext) -> dict:
-    if ctx.smoke:
-        return _bat_week(ctx)
     from ..baselines import batadal_benchmark
-    return batadal_benchmark(ctx.method, ctx.seed)
+    return batadal_benchmark(ctx.method, ctx.seed, smoke=ctx.smoke, split=_bat_split(ctx))
 
 
 def _flag_summary(pred, attacks) -> dict:
@@ -341,37 +322,34 @@ def _flag_summary(pred, attacks) -> dict:
 
 
 def _replay_batadal(ctx: RunContext) -> dict:
+    """The lag-correlation replay detector alone on BATADAL, next to the exact-repeat rule it
+    replaces, on the same scored hours."""
+    from ..baselines import SMOKE_SCORED, batadal_benchmark
     from ..data import batadal as B
     from ..detect import process_batadal as PB
-    if not hasattr(PB, "replay_corr_flags"):
-        raise NotImplementedError("Task 4 adds detect.process_batadal.replay_corr_flags")
-    split = "test" if ctx.smoke or ctx.split == "eval" else "train2"
+    lag = batadal_benchmark("lag_correlation", ctx.seed, smoke=ctx.smoke, split=_bat_split(ctx))
+    split = lag["split"]
     df = B.load(split)
     if ctx.smoke:
-        df = df.iloc[:WEEK]
-    attacks = [a for a in B.attacks(split) if a.t_start <= df.index[-1] and a.t_end >= df.index[0]]
-    X = df.drop(columns=["label"])
-    out = {"split": split, "hours": len(df),
-           "lag_correlation": _flag_summary(_any(PB.replay_corr_flags(X)), attacks),
-           "exact_repeat": _flag_summary(_any(PB.replay_flags(X)), attacks)}
-    if not ctx.smoke:  # every flag on the attack-free year is a false alarm
-        normal = B.load("train1").drop(columns=["label"])
-        out["normal_year_flagged_hours"] = {
-            "lag_correlation": int(_any(PB.replay_corr_flags(normal)).sum()),
-            "exact_repeat": int(_any(PB.replay_flags(normal)).sum())}
-    return out
+        df = df.loc[SMOKE_SCORED[0]:SMOKE_SCORED[1]]
+    attacks = [a for a in B.attacks(split) if a.t_start >= df.index[0] and a.t_end <= df.index[-1]]
+    exact = _flag_summary(_any(PB.replay_flags(df.drop(columns=["label"]))), attacks)
+    return {"split": split, "hours": len(df), "lag_correlation": lag, "exact_repeat": exact}
 
 
 def _replay_cases(ctx: RunContext) -> dict:
     from ..detect import process_batadal as PB
     if not hasattr(PB, "replay_corr_flags"):
         raise NotImplementedError("Task 4 adds detect.process_batadal.replay_corr_flags")
+    from ..redteam.blue import MODEL
     cases = case_list(ctx, SMOKE_DETECTOR_CASES)
     store = open_store(ctx)
+    ctx.use(MODEL)
+    baseline = load_blue().baseline  # the detector is calibrated on the blue team's normal weeks
     for c in cases:
         df = historian(store, c["dataset"])
         ctx.write_case({"case_id": c["case_id"], "start": df.index[0].isoformat(),
-                        "flag_hours": _hours(_any(PB.replay_corr_flags(df))),
+                        "flag_hours": _hours(_any(PB.replay_corr_flags(df, baseline=baseline))),
                         "exact_flag_hours": _hours(_any(PB.replay_flags(df)))})
     return {"detector": "replay_corr_flags", "cases": len(cases)}
 
@@ -384,15 +362,21 @@ def _det_coverage(ctx: RunContext) -> dict:
     store = open_store(ctx)
     normal = normal_weeks(store)
     ctx.use(MODEL)
-    model = mod.fit(normal, ctx.seed)
+    from ..baselines import PUBLISHED_RULES
+    model = mod.fit(normal, ctx.seed)  # the last quarter of the weeks, the held-out ones, sets the threshold
     threshold = float(model.threshold)
+    rule = PUBLISHED_RULES.get(ctx.method)
     for c in cases:
         df = historian(store, c["dataset"])
         s = mod.score(model, df).reindex(df.index)
+        uniform = _hours((s > threshold).fillna(False).to_numpy(bool))
+        # each baseline is judged by its own published alarm rule where one exists
+        flags = _hours(_any(rule[1](mod, model, df)).reindex(df.index).fillna(False)) if rule else uniform
         ctx.write_case({"case_id": c["case_id"], "start": df.index[0].isoformat(),
-                        "threshold": threshold,
+                        "threshold": threshold, "flag_hours": flags, "uniform_flag_hours": uniform,
                         "scores": [None if not np.isfinite(x) else round(float(x), 6) for x in s]})
     return {"detector": ctx.method, "threshold": threshold, "normal_weeks": len(normal),
+            "rule": rule[0] if rule else "highest held-out normal score times 1.15",
             "cases": len(cases)}
 
 
@@ -448,46 +432,86 @@ def answer_from_classes(d) -> dict:
             "techniques": []}
 
 
-def _hydrojev_screen(ctx: RunContext) -> dict:
+def _hydrojev_rules(ctx: RunContext) -> dict:
+    """HydroJEV's R1 rule tree on its own evidence for each case window. Its screen, Jev, is a
+    hosted model and cannot run here; R1 is the training-free baseline its paper reports."""
     from ..baselines import hydrojev
     cases = case_list(ctx, SMOKE_DETECTOR_CASES)
     store = open_store(ctx)
     for c in cases:
-        screen = hydrojev.screen(_case_window(store, c))
-        ctx.write_case({"case_id": c["case_id"], "answer": answer_from_classes(screen),
-                        "screen": screen})
-    return {"method": "hydrojev_screen", "cases": len(cases)}
+        out = hydrojev.rules(_hydrojev_window(store, c))
+        ctx.write_case({"case_id": c["case_id"], "answer": answer_from_classes(out), "rules": out})
+    return {"method": "hydrojev_rules", "cases": len(cases)}
+
+
+def _hydrojev_window(store, case: dict):
+    """The hours from the start of the case's week to the end of its window: HydroJEV's twin
+    starts 11 hours before the end of its six-hour evidence window and needs the history."""
+    start = store.records_between(case["dataset"], "0", "9", limit=1)[0]["t"]
+    return historian(store, case["dataset"], start, case["window"][1])
 
 
 def _hydrojev_question(ctx: RunContext) -> dict:
+    """HydroJEV's frozen question on its own evidence state, asked of the local model with
+    HydroJEV's sampling options and answer schema. The decision applies HydroJEV's label-free
+    prior correction, with the model's own prior: its mean answer on the development cases. The
+    development stages take the prior from their own answers; the suite reads the answers of the
+    E1 run of this key, so evaluation labels never shape the prior."""
     from ..agents.chat import complete
     from ..agents.llm import client_for, load_roles
     from ..baselines import hydrojev
-    cfg = load_roles()["investigate"]
-    if ctx.smoke:
-        cfg = replace(cfg, max_tokens=min(cfg.max_tokens or 1024, 1024))
+    from .context import RUNS
+    base = load_roles()["investigate"]
+    extra = dict(base.extra_body or {})
+    extra["response_format"] = {"type": "json_schema",
+                                "json_schema": {"name": "hydrojev", "schema": hydrojev.response_schema()}}
+    cfg = replace(base, temperature=hydrojev.LLM_OPTIONS["temperature"],
+                  seed=hydrojev.LLM_OPTIONS["seed"], extra_body=extra,
+                  max_tokens=min(base.max_tokens or 1024, 1024) if ctx.smoke else base.max_tokens)
     texts: list = []
     client = RecordingClient(client_for(cfg), "investigate", texts)
     cases = case_list(ctx, SMOKE_MODEL_CASES)
     store = open_store(ctx)
-    errors, first = 0, None
+    rows, errors, first = [], 0, None
     with _serve(ctx, "main"):
         ctx.use_model_file(*_model_file("main"))
         for c in cases:
             texts.clear()
             t0 = time.perf_counter()
             try:
-                reply = complete(client, cfg, hydrojev.question(_case_window(store, c)), None)
-                parsed = hydrojev.parse(reply.content)
-                row = {"case_id": c["case_id"], "answer": answer_from_classes(parsed), "parsed": parsed}
+                reply = complete(client, cfg, hydrojev.question(_hydrojev_window(store, c)), None)
+                row = {"case_id": c["case_id"], "parsed": hydrojev.parse(reply.content)}
             except Exception as e:  # one case's failure stays in its row
                 row = {"case_id": c["case_id"], "error": f"{type(e).__name__}: {e}"}
                 errors += 1
                 first = first or row["error"]
             row.update(model_texts=list(texts), seconds=round(time.perf_counter() - t0, 3))
-            ctx.write_case(row)
+            rows.append(row)
+    if ctx.stage == "suite":
+        dev = RUNS / "e1" / ctx.key / "r1" / "cases.jsonl"
+        if not dev.exists():
+            raise FileNotFoundError(f"{dev} is missing: the suite takes HydroJEV's prior from the "
+                                    "E1 run of this key")
+        ctx.use(dev)
+        answers = [r["parsed"]["probabilities"] for r in _read_lines(dev) if r.get("parsed")]
+        prior_source = "e1 answers on the development cases"
+    else:
+        answers = [r["parsed"]["probabilities"] for r in rows if r.get("parsed")]
+        prior_source = "this run's answers on the development cases"
+    prior = hydrojev.prior_from(answers) if answers else None
+    for row in rows:
+        if row.get("parsed") and prior:
+            decided = hydrojev.decide(row["parsed"]["probabilities"], prior)
+            row["answer"] = answer_from_classes({"class": decided})
+            row["decision"] = {"class": decided, "argmax_class": row["parsed"]["class"]}
+        ctx.write_case(row)
     _finish(ctx, len(cases), errors, first)
-    return {"method": "hydrojev_question", "cases": len(cases), "errors": errors}
+    return {"method": "hydrojev_question", "cases": len(cases), "errors": errors,
+            "prior": prior, "prior_source": prior_source, "options": hydrojev.LLM_OPTIONS}
+
+
+def _read_lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 def _bat_contam(ctx: RunContext) -> dict:
@@ -546,8 +570,8 @@ ROUTES: dict[tuple[str, str, str, str], Route] = {
                     ("no_tool", "cases_core"))},
     ("inv_main", "hydrojev_question", "cases_core", "ctown_wntr"):
         Route(_hydrojev_question, "Task 4: baselines.hydrojev.question and parse", "main"),
-    ("inv_main", "hydrojev_screen", "cases_core", "ctown_wntr"):
-        Route(_hydrojev_screen, "Task 4: baselines.hydrojev.screen", None),
+    ("inv_main", "hydrojev_rules", "cases_core", "ctown_wntr"):
+        Route(_hydrojev_rules, "Task 4: baselines.hydrojev.rules (HydroJEV's R1 rule tree)", None),
     ("inv_coverage", "process_only", "cases_all", "ctown_wntr"):
         Route(_investigate, _T3.format(m="process_only"), "main"),
     **{("inv_ablation", m, "cases_core", "ctown_wntr"): Route(_investigate, _T3.format(m=m), "main")

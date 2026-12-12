@@ -295,7 +295,8 @@ def test_batadal_benchmark_returns_the_batadal_score_fields(method):
     fields = set(batadal_score(pd.Series(False, index=idx), [atk]).keys())
     assert fields <= set(out)
     assert out["method"] == method and 0.0 <= out["S"] <= 1.0
-    assert [a["attack_id"] for a in out["attacks"]] == [8]
+    assert [a["attack_id"] for a in out["attacks"]] == [1]  # training set 2: smoke never reads the test set
+    assert out["split"] == "train2"
     if method == "pasad":
         assert "largest departure" in out["published_rule"]["rule"]
         assert fields <= set(out["published_rule"])
@@ -313,7 +314,9 @@ def test_pasad_published_rule_is_per_monitor(fitted, attacked_week):
     assert flags.iloc[48:108].any()
 
 
-def test_batadal_benchmark_rejects_unknown_methods():
+def test_batadal_benchmark_rejects_unknown_methods_and_splits():
     from lynceus.baselines import batadal_benchmark
     with pytest.raises(ValueError, match="unknown method"):
         batadal_benchmark("nope", seed=0)
+    with pytest.raises(ValueError, match="unknown split"):
+        batadal_benchmark("pasad", seed=0, split="train1")

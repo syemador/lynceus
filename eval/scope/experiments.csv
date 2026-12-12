@@ -15,7 +15,7 @@ inv_main_lynceus_full,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_mai
 inv_main_react_single,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__react_single__cases_core__ctown_wntr,3
 inv_main_no_tool,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__no_tool__cases_core__ctown_wntr,3
 inv_main_hydrojev_question,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__hydrojev_question__cases_core__ctown_wntr,3
-inv_main_hydrojev_screen,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__hydrojev_screen__cases_core__ctown_wntr,3
+inv_main_hydrojev_rules,own runs,"Figure 5, Tables 3, 4 and 6, Figure A2",,inv_main__hydrojev_rules__cases_core__ctown_wntr,3
 inv_coverage_process_only,own runs,"Figure 5, Table 6",,inv_coverage__process_only__cases_all__ctown_wntr,3
 inv_ablation_no_hint,own runs,"Tables 4, 5 and 6",,inv_ablation__no_hint__cases_core__ctown_wntr,3
 inv_ablation_no_ppa,own runs,"Tables 4, 5 and 6",,inv_ablation__no_ppa__cases_core__ctown_wntr,3

@@ -31,9 +31,11 @@ MARGIN = 1.15  # redteam/blue.py: threshold = highest held-out normal score time
 WARMUP_HOURS = 12  # redteam/blue.py skips and masks the first 12 hours of a run
 DETECTORS = ("pasad", "erba_ae", "cusum")
 METHODS = ("lynceus", "pasad", "erba_ae", "cusum", "lag_correlation")
-# one test week for smoke runs: it holds the first test attack (attack 8, January 16 to 19)
-SMOKE_TEST = ("2017-01-14 00:00", "2017-01-20 23:00")
-SMOKE_HOURS = 672  # four weeks of each training set in smoke runs
+# smoke runs score one week of training set 2 that holds its first attack (attack 1, September
+# 13 to 16), so the development phases never read the test set
+SMOKE_SCORED = ("2016-09-11 00:00", "2016-09-17 23:00")
+SMOKE_HOURS = 672  # four weeks of training set 1 in smoke runs
+SPLITS = ("test", "train2")
 # each baseline's own alarm rule from its publication, reported next to the rule of blue.py, as
 # (description, function of module, model and frame that returns hourly flags). CUSUM has no
 # single publication that fixes its rule here.
@@ -100,13 +102,16 @@ def _attack_free_segments(df: pd.DataFrame) -> list[pd.DataFrame]:
     return [sensor_frame(df.iloc[a:b]) for a, b in zip(edges[::2], edges[1::2])]
 
 
-def batadal_benchmark(method: str, seed: int, smoke: bool = False) -> dict:
-    """Score one method on the BATADAL test set.
+def batadal_benchmark(method: str, seed: int, smoke: bool = False, split: str = "test") -> dict:
+    """Score one method on the BATADAL test set (split "test", the evaluation protocol) or on
+    training set 2 (split "train2", the development protocol, which never reads the test set).
 
-    Each method trains on training set 1 (dataset03, one year of normal operation) and sets its
-    threshold on the attack-free hours of training set 2 (dataset04), split into contiguous runs
-    between the published attack windows, so that no lagged vector, smoothing window or CUSUM
-    sum carries an attack into a run; the first 12 hours of each run are not scored. Methods:
+    For the test set, each method trains on training set 1 (dataset03, one year of normal
+    operation) and sets its threshold on the attack-free hours of training set 2 (dataset04),
+    split into contiguous runs between the published attack windows, so that no lagged vector,
+    smoothing window or CUSUM sum carries an attack into a run; the first 12 hours of each run are
+    not scored. For training set 2, each method trains on the first three quarters of training
+    set 1 and sets its threshold on the last quarter. Methods:
 
         pasad, erba_ae, cusum  the baselines of this package, flagged where score > threshold
         lag_correlation        process_batadal.replay_corr_flags alone, calibrated on dataset03
@@ -119,27 +124,35 @@ def batadal_benchmark(method: str, seed: int, smoke: bool = False) -> dict:
     `published_rule` holds a description of the alarm rule of the baseline's own publication
     (PUBLISHED_RULES) and the same score fields under that rule, because the build plan's rule
     of redteam/blue.py sets a different operating point. With `smoke=True` the method trains on
-    the first four weeks of dataset03, calibrates on the first four weeks of dataset04, and is
-    scored on the test week SMOKE_TEST, which holds attack 8 only.
+    four weeks of dataset03, calibrates on the two weeks after them, and is scored on the week
+    SMOKE_SCORED of training set 2, which holds its attack 1 only; smoke runs ignore `split`.
     """
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; known methods: {', '.join(METHODS)}")
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}; the splits are {', '.join(SPLITS)}")
     from ..data import batadal as B
     from ..detect import process_batadal as PB
     from ..metrics import batadal_score
 
-    train, calib, test = B.load("train1"), B.load("train2"), B.load("test")
+    year = B.load("train1")
     if smoke:
-        train, calib = train.iloc[:SMOKE_HOURS], calib.iloc[:SMOKE_HOURS]
-        test = test.loc[SMOKE_TEST[0]:SMOKE_TEST[1]]
-    attacks = [a for a in B.attacks("test")
+        split = "train2"
+        train, calib_frames = year.iloc[:SMOKE_HOURS], [sensor_frame(year.iloc[SMOKE_HOURS:SMOKE_HOURS + 336])]
+        test = B.load("train2").loc[SMOKE_SCORED[0]:SMOKE_SCORED[1]]
+    elif split == "train2":
+        cut = len(year) * 3 // 4
+        train, calib_frames, test = year.iloc[:cut], [sensor_frame(year.iloc[cut:])], B.load("train2")
+    else:
+        train, calib_frames, test = year, _attack_free_segments(B.load("train2")), B.load("test")
+    attacks = [a for a in B.attacks(split)
                if a.t_start >= test.index[0] and a.t_end <= test.index[-1]]
     x_train, x_test = sensor_frame(train), sensor_frame(test)
     extra: dict = {}
     if method in DETECTORS:
         import importlib
         mod = importlib.import_module(f".{method}", __name__)
-        model = mod.fit([x_train], seed, holdout=_attack_free_segments(calib))
+        model = mod.fit([x_train], seed, holdout=calib_frames)
         score = mod.score(model, x_test)
         pred = score > model.threshold  # an undefined score is no flag
         extra["threshold"] = float(model.threshold)
@@ -151,7 +164,7 @@ def batadal_benchmark(method: str, seed: int, smoke: bool = False) -> dict:
         pred = PB.replay_corr_flags(x_test, baseline=x_train).any(axis=1)
     else:
         model = PB.ResidualModel(seed=seed).fit(train)
-        _, table = PB.detect(test, "test", model, train)
+        _, table = PB.detect(test, split, model, train)
         replay = PB.replay_corr_flags(x_test, baseline=x_train).any(axis=1)
         parts = {"residual": table["residual"], "control_rule": table["control_rule"],
                  "novel_state": table["novel_state"], "replay_corr": replay}
@@ -159,5 +172,6 @@ def batadal_benchmark(method: str, seed: int, smoke: bool = False) -> dict:
         extra["S_by_detector_alone"] = {k: batadal_score(v.astype(bool), attacks)["S"]
                                         for k, v in parts.items()}
     out = batadal_score(pred.astype(bool), attacks)
-    out.update(method=method, seed=int(seed), smoke=bool(smoke), hours=int(len(test)), **extra)
+    out.update(method=method, seed=int(seed), smoke=bool(smoke), split=split, hours=int(len(test)),
+               **extra)
     return out

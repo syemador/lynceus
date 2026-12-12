@@ -27,6 +27,8 @@ What runs here:
   `LLM_OPTIONS` hold the answer schema and the sampling options of their Ollama requests.
 - `parse(text)`: their parser of an LLM answer; `prior_from` and `decide` apply their prior
   correction to LLM answers.
+- `rules(window)`: HydroJEV's R1 rule tree, its training-free offline baseline, on the same
+  evidence its screen reads.
 - `jev_request(window)`: the exact request body Jev would receive; `screen(window, response=...)`
   applies the screen's published prior correction to Jev's answer to that request.
 
@@ -40,8 +42,8 @@ What cannot run here, reported instead of approximated:
   repository are not Jev: simulation/mock_jev_server.py answers a different three-question
   contract over other classes, and jev_pilot_p2.mock_response returns the verdict of the rule
   tree R1 with probability 0.8 for dry runs. `screen` therefore raises `JevUnavailable` unless
-  the caller passes Jev's answer, so the run key inv_main__hydrojev_screen cannot produce results
-  on this machine.
+  the caller passes Jev's answer, and LYNCEUS runs HydroJEV's R1 rule tree (`rules`, run key
+  inv_main__hydrojev_rules) as its offline HydroJEV baseline next to the frozen question.
 - The meters the state needs and the LYNCEUS historian lacks. HydroJEV's channels are tank
   levels (L_), tank net inflow meters (Fin_), actuator states (S_), pump flows (F_ of pumps),
   junction pressures (P_) and source outflow meters (Fsrc_). Levels, actuator states and pump
@@ -193,6 +195,19 @@ def state(window: pd.DataFrame, *, calibration: dict | None = None, start_hour: 
     if leaks:  # as HydroJEV's prepare_split, which refuses a state that names its answer
         raise _H.p2.HydroJEVSchemaError(f"state leak tokens {leaks}")
     return st
+
+
+def rules(window: pd.DataFrame, *, calibration: dict | None = None, start_hour: int = 0) -> dict:
+    """HydroJEV's R1 rule tree on one window: its hand-written decision tree over the same
+    evidence (p2.evaluate_window) that its screen and LLM baselines read, as its p2v2 rounds
+    compute it. Runs offline; returns the cause in LYNCEUS class names and the violated checks."""
+    if len(window) < MIN_ROWS:
+        raise ValueError(f"HydroJEV's evidence needs at least {MIN_ROWS} hourly rows")
+    cal = calibration if calibration is not None else default_calibration()
+    we = len(window) - 1
+    ev = _H.p2.evaluate_window(_plant()[1], _sim(_reported(window), we, start_hour), we, cal)
+    cause = _H.p2.r1_classify(ev)
+    return {"class": CLASS_MAP.get(cause), "hydrojev_class": cause, "violated": sorted(ev["violated"])}
 
 
 def leak_tokens(st: dict) -> list[str]:

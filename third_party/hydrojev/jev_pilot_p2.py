@@ -555,3 +555,24 @@ def scan_state(state: Mapping[str, Any]) -> list[str]:
     # the fixed system description (identical in every request) names the threat model; scan the rest
     text = json.dumps({k: v for k, v in state.items() if k != "system"}, ensure_ascii=False).lower()
     return [t for t in _STATE_LEAK_TOKENS if t in text]
+
+
+# Copied verbatim from upstream benchmarks/jev_pilot_p2.py (commit 891d390): HydroJEV's R1
+# rule tree, the training-free baseline its paper reports next to Jev.
+def r1_classify(ev: Mapping[str, Any]) -> str:
+    """Hand-written decision tree over the same evidence (frozen before any Jev P2 call)."""
+
+    v = set(ev["violated"])
+    n_anom = len(ev["anomalous_channels"])
+    spread = ev["pressure_spread"]["pattern"]
+    if "system_demand_vs_twin" in v and spread == "widespread":
+        return "normal_transient"
+    if "pump_head_gain_vs_twin" in v and "tank_level_vs_twin" in v:
+        return "cyber_attack"
+    if "tank_mass_balance" in v:
+        return "cyber_attack" if "control_logic_vs_twin_level" in v else "sensor_fault"
+    if "pump_status_vs_flow" in v or (n_anom == 1 and "system_demand_vs_twin" not in v):
+        return "sensor_fault"
+    if "system_demand_vs_twin" in v or spread == "localized":
+        return "physical_fault"
+    return "normal_transient"

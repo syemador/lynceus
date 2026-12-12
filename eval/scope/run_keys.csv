@@ -16,7 +16,7 @@ inv_main__lynceus_full__cases_all__ctown_wntr,inv_main,lynceus_full,cases_all,ct
 inv_main__react_single__cases_core__ctown_wntr,inv_main,react_single,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,15,3,1,3
 inv_main__no_tool__cases_core__ctown_wntr,inv_main,no_tool,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,1,3,1,3
 inv_main__hydrojev_question__cases_core__ctown_wntr,inv_main,hydrojev_question,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,1,3,1,3
-inv_main__hydrojev_screen__cases_core__ctown_wntr,inv_main,hydrojev_screen,cases_core,ctown_wntr,laptop CPU,108,216,planner-sized development slice,0,3,1,3
+inv_main__hydrojev_rules__cases_core__ctown_wntr,inv_main,hydrojev_rules,cases_core,ctown_wntr,laptop CPU,108,216,planner-sized development slice,0,3,1,3
 inv_coverage__process_only__cases_all__ctown_wntr,inv_coverage,process_only,cases_all,ctown_wntr,laptop GPU (local model),108,450,1 development case,24,3,1,3
 inv_ablation__no_hint__cases_core__ctown_wntr,inv_ablation,no_hint,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3
 inv_ablation__no_ppa__cases_core__ctown_wntr,inv_ablation,no_ppa,cases_core,ctown_wntr,laptop GPU (local model),108,216,1 development case,24,3,1,3

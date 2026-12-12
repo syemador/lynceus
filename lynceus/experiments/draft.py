@@ -22,7 +22,7 @@ PROCESS_ONLY = "inv_coverage__process_only__cases_all__ctown_wntr"
 BASELINES_T3 = ["inv_main__react_single__cases_core__ctown_wntr",
                 "inv_main__no_tool__cases_core__ctown_wntr",
                 "inv_main__hydrojev_question__cases_core__ctown_wntr",
-                "inv_main__hydrojev_screen__cases_core__ctown_wntr"]
+                "inv_main__hydrojev_rules__cases_core__ctown_wntr"]
 ABLATIONS = ["inv_ablation__no_hint__cases_core__ctown_wntr",
              "inv_ablation__no_ppa__cases_core__ctown_wntr",
              "inv_ablation__no_validator__cases_core__ctown_wntr",

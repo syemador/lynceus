@@ -105,7 +105,7 @@ OWN = [
     ("inv_main", "react_single", "cases_core", "ctown_wntr", "llm"),
     ("inv_main", "no_tool", "cases_core", "ctown_wntr", "llm"),
     ("inv_main", "hydrojev_question", "cases_core", "ctown_wntr", "llm"),
-    ("inv_main", "hydrojev_screen", "cases_core", "ctown_wntr", "cpu"),
+    ("inv_main", "hydrojev_rules", "cases_core", "ctown_wntr", "cpu"),
     ("inv_coverage", "process_only", "cases_all", "ctown_wntr", "llm"),
     ("inv_ablation", "no_hint", "cases_core", "ctown_wntr", "llm"),
     ("inv_ablation", "no_ppa", "cases_core", "ctown_wntr", "llm"),
