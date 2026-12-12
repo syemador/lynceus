@@ -347,7 +347,8 @@ def test_lag_correlation_flags_become_zone_alerts(monkeypatch):
     idx = pd.date_range("2030-01-01", periods=48, freq="h")
     hist = pd.DataFrame({"L_T3": np.zeros(48)}, index=idx)
 
-    def flags(df):
+    def flags(df, baseline):
+        assert baseline is not None  # the detector is calibrated on the blue team's normal weeks
         out = pd.DataFrame(False, index=df.index, columns=["L_T3", "F_PU4", "T5"])
         out.loc[out.index[10:20], "L_T3"] = True
         out.loc[out.index[15:22], "F_PU4"] = True
@@ -355,7 +356,7 @@ def test_lag_correlation_flags_become_zone_alerts(monkeypatch):
         return out
     monkeypatch.setattr(D, "_replay_corr", flags)
     monkeypatch.setattr(D, "REPLAY_DETECTOR", "replay_corr")
-    alerts = D._replay_alerts(hist, "ct:dev:C-1")
+    alerts = D._replay_alerts(hist, "ct:dev:C-1", baseline=hist)
     assert [(a.detector, a.asset, a.t_start, a.t_end) for a in alerts] == [
         ("replay_corr", "T3", "2030-01-01T10:00:00", "2030-01-01T21:00:00"),
         ("replay_corr", "T5", "2030-01-02T06:00:00", "2030-01-02T08:00:00")]

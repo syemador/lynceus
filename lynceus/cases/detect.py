@@ -156,14 +156,14 @@ def process_alerts(blue, hist: pd.DataFrame, dataset: str):
                                 _iso(idx[a]), _iso(idx[b]), 10.0, _hour_ids(dataset, a, b),
                                 [f"S_{act}", f"F_{act}"],
                                 f"{act} is running; it never ran in the normal weeks."))
-    alerts += _replay_alerts(hist, dataset)
+    alerts += _replay_alerts(hist, dataset, blue.baseline)
     return alerts, score, z
 
 
-def _replay_alerts(hist: pd.DataFrame, dataset: str) -> list[Alert]:
+def _replay_alerts(hist: pd.DataFrame, dataset: str, baseline: pd.DataFrame) -> list[Alert]:
     idx, alerts = hist.index, []
     if _replay_corr is not None:
-        rp = _replay_corr(hist)
+        rp = _replay_corr(hist, baseline=baseline)  # calibrated on the blue team's normal weeks
         flags: dict[str, np.ndarray] = {}
         for col in rp.columns:
             zone = col if col in ZONES else zone_of(col)

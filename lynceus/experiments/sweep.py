@@ -29,7 +29,7 @@ def _process_alarms(blue, df: pd.DataFrame, replay_corr):
     det = BT.detect(blue, df)
     replay = det["replay"]
     if replay_corr is not None:
-        flags = replay_corr(df)
+        flags = replay_corr(df, baseline=blue.baseline)
         replay = flags.any(axis=1) if hasattr(flags, "columns") else flags.astype(bool)
     fixed = (det["control_rule"] | det["novel_state"] | replay).to_numpy(bool)
     return score, fixed
