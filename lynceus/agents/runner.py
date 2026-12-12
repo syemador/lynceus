@@ -30,6 +30,9 @@ REPAIR = ("Your answer failed the evidence check:\n- {errors}\nFix it: cite only
 TEXT_CALL = ("That reply wrote a tool call as text, and tool calls written as text are not run "
              "here. Call tools through the tool interface, or answer with the JSON object.")
 LAST_ROUND = "The tool rounds are used up. Answer now with the JSON object."
+CUT_OFF = ("Your answer was cut off at the answer limit of {limit} tokens before the JSON object "
+           "closed. Answer again with a shorter JSON object: keep the claims that matter most and "
+           "cite fewer records in each assertion.")
 
 
 @dataclass
@@ -43,6 +46,7 @@ class AgentRun:
     calls: int = 0        # tool calls the agent made while tools were offered
     malformed: int = 0    # calls that could not run: bad arguments, unknown tool, text calls
     repaired: int = 0     # calls that ran only after the chat layer repaired them
+    truncated: int = 0    # final answers cut off at the answer limit
     first_output: dict | None = None   # the first answer, before the repair round
     first_errors: list[str] | None = None
 
@@ -125,12 +129,15 @@ def run_agent(role: str, cfg: RoleConfig, client, tools, task: str, known_ids: s
             continue
         out = _parse_json(reply.content)
         errors = validate(role, out, known_ids, lookup, findings=findings)
+        run.truncated += reply.truncated
         if run.first_output is None:
             run.first_output, run.first_errors = out, errors
         if errors and repairs < repair_rounds:
             repairs += 1
+            ask = (CUT_OFF.format(limit=cfg.max_tokens) if reply.truncated and "_unparsed" in out
+                   else REPAIR.format(errors="\n- ".join(errors[:20])))
             messages.append({"role": "assistant", "content": reply.content})
-            messages.append({"role": "user", "content": REPAIR.format(errors="\n- ".join(errors[:20]))})
+            messages.append({"role": "user", "content": ask})
             continue
         run.output, run.errors = out, errors
         run.seconds = round(time.time() - t0, 1)

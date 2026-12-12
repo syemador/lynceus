@@ -268,7 +268,7 @@ def test_recording_client_keeps_every_raw_reply():
     call = SimpleNamespace(id="c1", function=SimpleNamespace(name="get_incident",
                                                              arguments='{"incident_id": "I-1"}'))
     msg = SimpleNamespace(content='<think>x</think>{"verdict": "attack"}', tool_calls=[call])
-    resp = SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+    resp = SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")])
     inner = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: resp)),
                             models="listing")
     texts = []
@@ -276,7 +276,8 @@ def test_recording_client_keeps_every_raw_reply():
     assert client.chat.completions.create(model="m", messages=[]) is resp
     assert client.models == "listing"
     assert texts == [{"role": "investigate", "content": '<think>x</think>{"verdict": "attack"}',
-                      "tool_calls": [{"name": "get_incident", "arguments": '{"incident_id": "I-1"}'}]}]
+                      "tool_calls": [{"name": "get_incident", "arguments": '{"incident_id": "I-1"}'}],
+                      "finish_reason": "stop"}]
 
 
 def test_batadal_cases_take_the_top_incident_of_each_attack_and_the_listed_false_alarms(tmp_path):
@@ -402,8 +403,8 @@ def test_score_run_computes_the_scope_metrics_once(tmp_path):
     rows = [
         {"case_id": "c1", "answer": answer("attack", "attack", ["PU4"], True, "plant", "scada_server",
                                            [{"id": "T0855"}, {"id": "T0830"}]),
-         "tool_calls": 10, "malformed_calls": 2, "repaired_calls": 1, "seconds": 10.0,
-         "validation": _support((4, 3, 4, 2, 4), (4, 4, 4, 3, 4))},
+         "tool_calls": 10, "malformed_calls": 2, "repaired_calls": 1, "truncated_answers": 1,
+         "seconds": 10.0, "validation": _support((4, 3, 4, 2, 4), (4, 4, 4, 3, 4))},
         {"case_id": "c2", "answer": answer("benign", "physical_fault", ["V2"], False),
          "tool_calls": 4, "malformed_calls": 0, "repaired_calls": 0, "seconds": 20.0,
          "validation": _support((2, 2, 2, 2, 2), (2, 2, 2, 2, 2))},
@@ -425,7 +426,7 @@ def test_score_run_computes_the_scope_metrics_once(tmp_path):
                 "technique_recall": 1 / 3, "citation_existence_before": 5 / 6,
                 "citation_existence_after": 1.0, "assertion_support": 5 / 6, "bound_share": 1.0,
                 "tool_call_validity": 0.85, "repair_rate": 2 / 3, "repaired_calls": 2,
-                "latency_mean": 25.0, "latency_median": 25.0, "latency_p90": 37.0}
+                "cut_off_answers": 1, "latency_mean": 25.0, "latency_median": 25.0, "latency_p90": 37.0}
     for k, v in expected.items():
         assert m[k] == pytest.approx(v), k
     assert got["by_cell"]["replay_plant@network_mitm"]["verdict_accuracy"] == 1.0

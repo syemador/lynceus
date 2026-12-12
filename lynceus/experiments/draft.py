@@ -354,11 +354,12 @@ def _table5(stage: Stage) -> str:
 
 def _table6(stage: Stage) -> str:
     rows = [[short(k)] + [fmt(stage.metric(k, n)) for n in
-            ("tool_calls", "tool_call_validity", "repaired_calls", "repair_rate", "latency_median",
-             "latency_p90")] + [fmt(stage.spread(k, "verdict_accuracy"))]
+            ("tool_calls", "tool_call_validity", "repaired_calls", "repair_rate", "cut_off_answers",
+             "latency_median", "latency_p90")] + [fmt(stage.spread(k, "verdict_accuracy"))]
             for k in ONSITE if stage.get(k)]
     header = ["Method", "Tool calls", "Valid calls", "Repaired calls", "Repair rate",
-              "Median seconds per case", "90th percentile seconds", "Accuracy spread over repeats"]
+              "Answers cut off at the limit", "Median seconds per case", "90th percentile seconds",
+              "Accuracy spread over repeats"]
     return (md_table(header, rows) if rows else "_No on-site scores._") + missing(stage, ONSITE)
 
 

@@ -148,3 +148,21 @@ def test_complete_trims_harder_when_the_server_reports_a_full_context():
     assert C.complete(client, cfg, msgs, None, backoff=0).content == "ok"
     sent = [m["content"] for m in client.kwargs["messages"] if m["role"] == "tool"]
     assert client.calls == 2 and sent.count(C.ELIDED) == 3 and sent[-1] == "x" * 40000
+
+
+class _Stopped(_Capture):
+    def __init__(self, finish):
+        super().__init__()
+        self.finish = finish
+
+    def _create(self, **kw):
+        resp = super()._create(**kw)
+        resp.choices[0].finish_reason = self.finish
+        return resp
+
+
+def test_complete_reports_a_reply_cut_off_at_the_answer_limit():
+    msgs = [{"role": "user", "content": "hi"}]
+    assert C.complete(_Stopped("length"), LOCAL, msgs, None).truncated is True
+    assert C.complete(_Stopped("stop"), LOCAL, msgs, None).truncated is False
+    assert C.complete(_Capture(), LOCAL, msgs, None).truncated is False

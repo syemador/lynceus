@@ -39,6 +39,7 @@ class Reply:
     content: str
     tool_calls: list[ToolCall]
     text_calls: int = 0  # tool calls written as text that were not parsed (repair off)
+    truncated: bool = False  # the reply stopped at the answer limit (finish_reason "length")
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.S)
@@ -241,4 +242,5 @@ def complete(client, cfg, messages: list[dict], tools: list[dict] | None,
             content, calls = parse_text_tool_calls(content, offered=bool(tools))
         else:
             text_calls = max(len(_TOOL_BLOCK.findall(content)), len(_FUNC.findall(content)), 1)
-    return Reply(content, calls, text_calls)
+    finish = getattr(resp.choices[0], "finish_reason", None)
+    return Reply(content, calls, text_calls, truncated=finish == "length")

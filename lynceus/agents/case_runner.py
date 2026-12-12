@@ -6,7 +6,7 @@ the time window), runs the variant's chain and returns what scoring reads:
     {"case_id", "variant",
      "answer": {"verdict", "cause", "affected_assets", "concealment", "techniques"},
      "roles": {role: {"output", "tool_calls", "requests", "seconds"}},
-     "tool_calls", "malformed_calls", "repaired_calls",
+     "tool_calls", "malformed_calls", "repaired_calls", "truncated_answers",
      "validation": {role: {"errors", "errors_before", "before", "after"}},
      "seconds"}
 
@@ -20,7 +20,7 @@ that is not JSON or a model server that went away, comes back as an "error" fiel
 never raises.
 
 smoke=True caps the tool rounds at triage 1, investigation 2 and explanation 1 (3 for the single
-agent) and the answer length at 1024 tokens.
+agent). The answer length stays the role's own, so a smoke answer has the room an E1 answer has.
 """
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ from .validate import CaseRecords, claim_stats, effective_evidence
 from .variants import Variant
 
 SMOKE_ROUNDS = {"triage": 1, "investigate": 2, "explain": 1}
-SMOKE_MAX_TOKENS = 1024
 BRIEF_CHARS = 12000
 
 
@@ -71,7 +70,7 @@ def case_brief(case: dict, entry_key: str, tools: Toolbox, wire: bool) -> str:
 def _config(roles: dict[str, RoleConfig], role: str, variant: Variant, smoke: bool,
             rounds: int | None = None) -> RoleConfig:
     """The settings of one agent: the variant's model, the role's round limit (or rounds), and
-    under smoke the capped rounds and answer length."""
+    under smoke the capped rounds."""
     cfg = roles[role]
     if variant.model_role:
         cfg = on_model(cfg, roles[variant.model_role])
@@ -79,9 +78,6 @@ def _config(roles: dict[str, RoleConfig], role: str, variant: Variant, smoke: bo
         cfg = dataclasses.replace(cfg, max_tool_rounds=rounds)
     elif smoke:
         cfg = dataclasses.replace(cfg, max_tool_rounds=min(cfg.max_tool_rounds, SMOKE_ROUNDS[role]))
-    if smoke:
-        cfg = dataclasses.replace(cfg, max_tokens=min(cfg.max_tokens or SMOKE_MAX_TOKENS,
-                                                      SMOKE_MAX_TOKENS))
     return cfg
 
 
@@ -91,7 +87,7 @@ def investigate_case(case: dict, variant: Variant, store, roles: dict[str, RoleC
     t0 = time.time()
     result = {"case_id": case.get("case_id") if isinstance(case, dict) else None,
               "variant": variant.name, "answer": answer_of({}), "roles": {}, "tool_calls": 0,
-              "malformed_calls": 0, "repaired_calls": 0, "validation": {}}
+              "malformed_calls": 0, "repaired_calls": 0, "truncated_answers": 0, "validation": {}}
     try:
         _run(case, variant, store, roles, clients, smoke, plant or PlantView.default(), result)
     except Exception as e:  # one case's failure never stops the key
@@ -128,6 +124,7 @@ def _run(case, variant, store, roles, clients, smoke, plant, result) -> None:
         result["tool_calls"] += run.calls
         result["malformed_calls"] += run.malformed
         result["repaired_calls"] += run.repaired
+        result["truncated_answers"] += run.truncated
         result["validation"][key] = {
             "errors": run.errors, "errors_before": run.first_errors,
             "before": claim_stats(role, run.first_output, known, lookup, findings),

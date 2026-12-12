@@ -71,7 +71,8 @@ class RecordingClient:
             calls = [{"name": c.function.name, "arguments": c.function.arguments}
                      for c in (getattr(msg, "tool_calls", None) or [])]
             self._sink.append({"role": self._role, "content": getattr(msg, "content", None),
-                               "tool_calls": calls})
+                               "tool_calls": calls,
+                               "finish_reason": getattr(resp.choices[0], "finish_reason", None)})
         except (AttributeError, IndexError, TypeError):
             self._sink.append({"role": self._role, "content": None, "tool_calls": [],
                                "unreadable": True})

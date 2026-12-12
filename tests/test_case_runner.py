@@ -119,11 +119,11 @@ class Scripted:
 
     def _create(self, **kw):
         self.sent.append({**kw, "messages": [dict(m) for m in kw["messages"]]})
-        content, calls = self.script.pop(0)
+        content, calls, *finish = self.script.pop(0)
         tc = [SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=n, arguments=a))
               for i, (n, a) in enumerate(calls)]
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=content, tool_calls=tc or None))])
+            content=content, tool_calls=tc or None), finish_reason=(finish or ["stop"])[0])])
 
 
 ROLES = {r: RoleConfig(model="main", max_tool_rounds=4, max_tokens=4096)
@@ -363,7 +363,7 @@ def test_small_model_sends_every_request_to_the_small_server(case):
     assert r["answer"] == EXPECTED
 
 
-def test_smoke_caps_rounds_and_answer_length(case):
+def test_smoke_caps_the_rounds_and_keeps_the_answer_length(case):
     call = ("concurrent_alerts", json.dumps({"dataset": H, "t_start": t(48), "t_end": t(59)}))
     clients = {"triage": Scripted([("", [call]), (json.dumps(triage_answer()), [])]),
                "investigate": Scripted([("", [call]), ("", [call]),
@@ -376,7 +376,18 @@ def test_smoke_caps_rounds_and_answer_length(case):
     assert [bool(offered(kw)) for kw in clients["investigate"].sent] == [True, True, False]
     assert [bool(offered(kw)) for kw in clients["explain"].sent] == [True, False]
     sent = [kw for c in clients.values() for kw in c.sent]
-    assert {kw["max_tokens"] for kw in sent} == {1024}
+    assert {kw["max_tokens"] for kw in sent} == {4096}
+
+
+def test_a_cut_off_answer_gets_the_repair_round_with_the_limit_named(case):
+    full = json.dumps(investigation_answer(case))
+    clients = answers_now(case, roles=("triage", "explain"))
+    clients["investigate"] = Scripted([(full[:len(full) // 2], [], "length"), (full, [])])
+    r = investigate_case(case.spec, VARIANTS["lynceus_full"], case.store, ROLES, clients)
+    assert "error" not in r and r["answer"] == EXPECTED
+    assert r["truncated_answers"] == 1
+    repair = clients["investigate"].sent[1]["messages"][-1]["content"]
+    assert "cut off" in repair and "4096 tokens" in repair
 
 
 def test_smoke_gives_the_single_agent_the_triage_and_investigation_rounds(case):

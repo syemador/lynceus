@@ -225,6 +225,7 @@ def case_score(row: dict, t: dict) -> dict:
             "tool_calls": int(row.get("tool_calls") or 0),
             "malformed": int(row.get("malformed_calls") or 0),
             "repaired": int(row.get("repaired_calls") or 0),
+            "cut_off": int(row.get("truncated_answers") or 0),
             "seconds": float(seconds) if isinstance(seconds, (int, float)) else None,
             "error": bool(row.get("error"))}
 
@@ -252,7 +253,8 @@ def summarize(per_case: list[dict]) -> dict:
     m["claims"], m["assertions"] = s["claims"], s["assertions"]
     calls, bad, fixed = (sum(r[k] for r in per_case) for k in ("tool_calls", "malformed", "repaired"))
     m.update(tool_calls=calls, malformed_calls=bad, repaired_calls=fixed,
-             tool_call_validity=1 - bad / calls if calls else None, repair_rate=_ratio(fixed, bad))
+             tool_call_validity=1 - bad / calls if calls else None, repair_rate=_ratio(fixed, bad),
+             cut_off_answers=sum(r.get("cut_off", 0) for r in per_case))
     secs = [r["seconds"] for r in per_case if r["seconds"] is not None]
     m.update(latency_mean=float(np.mean(secs)) if secs else None,
              latency_median=float(np.median(secs)) if secs else None,
