@@ -2,17 +2,17 @@
   "batadal": {
     "train2": {
       "score": {
-        "S": 0.9650723532909322,
+        "S": 0.9691373939413387,
         "S_TTD": 0.9802431610942249,
-        "S_CM": 0.9499015454876394,
-        "tp": 465,
+        "S_CM": 0.9580316267884524,
+        "tp": 473,
         "tn": 3518,
         "fp": 167,
-        "fn": 27,
-        "tpr": 0.9451219512195121,
+        "fn": 19,
+        "tpr": 0.9613821138211383,
         "tnr": 0.9546811397557666,
-        "precision": 0.7357594936708861,
-        "f1": 0.8274021352313168,
+        "precision": 0.7390625,
+        "f1": 0.8356890459363957,
         "attacks": [
           {
             "attack_id": 1,
@@ -61,7 +61,7 @@
             "detected": true,
             "ttd_hours": 0,
             "duration_hours": 110,
-            "hours_flagged": 102
+            "hours_flagged": 110
           }
         ]
       },
@@ -69,10 +69,10 @@
         "residual": 0.9567535379599217,
         "control_rule": 0.6115111695949786,
         "novel_state": 0.25,
-        "replay": 0.25
+        "replay": 0.4053822194066096
       },
-      "n_alerts": 51,
-      "n_incidents": 27,
+      "n_alerts": 53,
+      "n_incidents": 26,
       "residual_config": {
         "smooth_hours": 12,
         "top_k": 2,
@@ -149,7 +149,7 @@
         "residual": 0.9580657114078212,
         "control_rule": 0.25,
         "novel_state": 0.42971217971217973,
-        "replay": 0.4640093015093016
+        "replay": 0.474451561951562
       },
       "n_alerts": 14,
       "n_incidents": 11,

@@ -283,16 +283,19 @@ def detect(df: pd.DataFrame, split: str, model: ResidualModel,
                                 [f"S_{act}", f"F_{act}"],
                                 f"{act} is running; it never ran during the baseline year."))
 
-    rp = replay_flags(df)
+    # the lag-correlation check replaces the exact-repeat rule as the reported replay detector;
+    # it is calibrated on the baseline year, like the never-seen-state check
+    readings = df.drop(columns=["label"], errors="ignore")
+    rp = replay_corr_flags(readings, baseline=baseline.drop(columns=["label"], errors="ignore"))
     for zone in rp.columns:
         for t0, t1 in _runs(rp[zone]):
-            first_src = rp.attrs["source"][zone][df.index.get_loc(t0)]
-            blk0 = max(t0 - pd.Timedelta(hours=11), df.index[0])
-            alerts.append(Alert("batadal", "process", "replay", zone, blk0.isoformat(),
-                                t1.isoformat(), 10.0, _ev(split, blk0, t1),
-                                zone_sensors(zone),
-                                f"Readings of zone {zone} repeat an earlier block exactly "
-                                f"(first copy starts {first_src})."))
+            lag = rp.attrs.get("lag", {}).get(zone)
+            lag_h = lag[df.index.get_loc(t0)] if lag is not None else None
+            alerts.append(Alert("batadal", "process", "replay_corr", zone, t0.isoformat(),
+                                t1.isoformat(), 10.0, _ev(split, t0, t1), zone_sensors(zone),
+                                f"Readings of zone {zone} track their own values of "
+                                + (f"{int(lag_h)} hours" if lag_h else "24 or 48 hours")
+                                + " earlier more closely than they ever did in the baseline year."))
 
     table = pd.DataFrame({"score": score, "residual": res,
                           "control_rule": cr.any(axis=1), "novel_state": ns.any(axis=1)
