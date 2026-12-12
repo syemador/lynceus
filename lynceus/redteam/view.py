@@ -1,10 +1,18 @@
-"""Export the red-team campaign as a page that plays like a video: demo/lynceus_redteam.html."""
+"""Export the red-team sweep as a page that plays like a video: demo/lynceus_redteam.html.
+
+`export` reads either the stored campaign (eval/results/campaign.json, the default) or, given
+`cases=`, a case set folder written by `lynceus/cases/build.py`. From a case set the page shows
+every attack case in spec order: the action's path through the plant, the zone's actual readings
+and the readings the historian reports (traces.jsonl), the residual score with the hourly flag of
+any detector, and the truth record's impacts and detection (truth.jsonl). An episode's concealment
+is the case's replay level and `injection` names where the replay happens.
+"""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from .plant import NETWORK, NETWORK_EDGES, PLCS
+from .plant import CONCEALMENT, CONCEALMENT_TEXT, NETWORK, NETWORK_EDGES, PLCS, attack_surface
 from ..htmlkit import inline_fonts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,6 +21,9 @@ OUT = ROOT / "demo" / "lynceus_redteam.html"
 CAMPAIGN = ROOT / "eval" / "results" / "campaign.json"
 TANKS = [f"T{i}" for i in range(1, 8)]
 MAX_LEVELS = {"T1": 6.5, "T2": 5.9, "T3": 6.75, "T4": 4.7, "T5": 4.5, "T6": 5.5, "T7": 5.0}
+ACTUATORS = {a for s in PLCS.values() for a in s["controls"]}
+INJECTION_TEXT = {"scada_server": "on the SCADA server", "network_mitm": "in the network",
+                  "plc": "in the PLC firmware"}
 
 
 def graph(episodes: list[dict]) -> dict:
@@ -56,13 +67,64 @@ def graph(episodes: list[dict]) -> dict:
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "label": l} for (a, b), l in edges.items()]}
 
 
-def export(campaign: Path = CAMPAIGN, out: Path = OUT) -> Path:
-    data = json.loads(campaign.read_text())
+def _lines(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def page_from_cases(cases_root: Path) -> dict:
+    """Page data from a case set folder: one episode per attack case, in spec order."""
+    cases_root = Path(cases_root)
+    traces = {t["case_id"]: t for t in _lines(cases_root / "traces.jsonl")}
+    surface = {a.action_id: a for a in attack_surface()}
+    eps = []
+    for truth in _lines(cases_root / "truth.jsonl"):
+        if truth["kind"] != "attack":
+            continue
+        a, tr = surface[truth["action"]], traces[truth["case_id"]]
+        level, injection = truth["level"], truth["injection"]
+        text = CONCEALMENT_TEXT[level]
+        if injection:
+            text += f" {INJECTION_TEXT[injection]}"
+        eps.append({
+            "case_id": truth["case_id"], "action": a.action_id, "step": len(eps) + 1,
+            "description": a.describe(), "kind": a.kind, "intent": a.intent, "plc": a.plc,
+            "zone": a.zone, "actuators": [x for x in truth["assets"] if x in ACTUATORS],
+            "path": a.path, "techniques": truth["techniques"], "concealment": level,
+            "injection": injection, "variant": level if not injection else f"{level}@{injection}",
+            "concealment_text": text, "impacts": truth["impacts"], "detected": tr["detected"],
+            "ttd_hours": tr["ttd_hours"], "detected_after_end": tr["detected_after_end"],
+            "peak_over_threshold": truth["peak_over_threshold"], "detectors": tr["detectors"],
+            "top_sensors": tr["top_sensors"], "window": tr["window"],
+            "trace_start": tr["trace_start"],
+            "trace": {"true": tr["true"], "reported": tr["reported"], "score": tr["score"],
+                      "flag": tr["flag"]}})
+    variants = []
+    for e in eps:
+        if e["variant"] not in variants:
+            variants.append(e["variant"])
+    variants.sort(key=lambda v: (CONCEALMENT.index(v.split("@")[0]), v))
+    harmful = [e for e in eps if e["impacts"]]
+    summary = {"episodes": len(eps), "actions": len({e["action"] for e in eps}),
+               "harmful_cases": len(harmful),
+               "missed": sum(not e["detected"] for e in harmful)}
+    return {"summary": summary, "planner": "case sweep", "episodes": eps, "variants": variants}
+
+
+def export(campaign: Path = CAMPAIGN, out: Path = OUT, cases: Path | None = None) -> Path:
+    """Write the page from the stored campaign, or from a case set folder when `cases` is given."""
+    if cases is not None:
+        data = page_from_cases(cases)
+    else:
+        data = json.loads(Path(campaign).read_text())
     eps = data["episodes"]
     typical = {t: round(MAX_LEVELS[t] * 0.55, 2) for t in TANKS}
     page = {"summary": data["summary"], "planner": data["planner"], "episodes": eps,
             "graph": graph(eps), "max_levels": MAX_LEVELS, "typical": typical}
+    if "variants" in data:
+        page["variants"] = data["variants"]
     html = TEMPLATE.read_text(encoding="utf-8").replace(
         "/*__CAMPAIGN__*/null", json.dumps(page, separators=(",", ":")))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(inline_fonts(html), encoding="utf-8")
     return out

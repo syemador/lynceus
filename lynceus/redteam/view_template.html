@@ -67,7 +67,7 @@ tr.now td{background:#fff}
 <body>
 <div class="app">
   <header>
-    <div class="brand">LYNCEUS red team<small>An attack agent works through every attack on the simulated C-Town plant while LYNCEUS watches</small></div>
+    <div class="brand">LYNCEUS red team<small>Every attack on the simulated C-Town plant, run while LYNCEUS watches</small></div>
     <div class="controls">
       <button class="btn" id="play">Play</button>
       <label class="tog">Speed <select id="speed"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="10">10x</option></select></label>
@@ -100,7 +100,7 @@ tr.now td{background:#fff}
     </section>
     <section class="panel findings">
       <h2>Vulnerabilities found</h2>
-      <table><thead><tr><th>Attack</th><th>Harm</th><th title="none, replay, noisy replay, zone replay, plant replay">Hidden from LYNCEUS?</th></tr></thead><tbody id="find"></tbody></table>
+      <table><thead><tr><th>Attack</th><th>Harm</th><th title="one dot per concealment variant">Hidden from LYNCEUS?</th></tr></thead><tbody id="find"></tbody></table>
     </section>
   </aside>
 </div>
@@ -109,7 +109,8 @@ const C = /*__CAMPAIGN__*/null;
 const NS="http://www.w3.org/2000/svg", $=id=>document.getElementById(id);
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const K={alarm:css("--alarm"),caution:css("--caution"),replay:css("--replay"),water:css("--water"),ink:css("--ink"),muted:css("--muted"),rule:css("--rule"),ok:css("--ok")};
-const LEVELS=["none","replay","replay_noisy","replay_all","replay_plant"];
+const LEVELS=C.variants||["none","replay","replay_noisy","replay_all","replay_plant"];
+const vkey=e=>e.variant||e.concealment;
 const EP=C.episodes;
 
 /* ---------- graph layout ---------- */
@@ -145,8 +146,9 @@ function pathOf(ep){ // list of [from,to,label,kind]
   const tank="T"+ep.zone.slice(1);
   for(const act of ep.actuators) p.push([act,ep.zone,"",ep.kind.startsWith("spoof")?"attack":"attack"]);
   if(ep.concealment!=="none"){
-    const via = ep.concealment==="replay_plant" ? "SCADA" : ep.plc;
-    if(ep.concealment==="replay_plant") p.push(["VPN","SCADA","T0886 Remote Services","attack"]);
+    const atServer = ep.injection ? ep.injection==="scada_server" : ep.concealment==="replay_plant";
+    const via = atServer ? "SCADA" : ep.plc;
+    if(atServer) p.push(["VPN","SCADA","T0886 Remote Services","attack"]);
     p.push([via,"HMI","T0856 Spoof Reporting Message","conceal"]);
   }
   return p;
@@ -172,7 +174,7 @@ function summaryUpTo(k){ // episodes order[0..k] inclusive have finished
   const vul={}, actions=new Set();
   for(const e of seen){ actions.add(e.action);
     if(!e.impacts.length) continue;
-    const v=vul[e.action]=vul[e.action]||{e, res:{}}; v.res[e.concealment]=e.detected; }
+    const v=vul[e.action]=vul[e.action]||{e, res:{}}; v.res[vkey(e)]=e.detected; }
   const gaps=Object.values(vul).filter(v=>Object.values(v.res).some(d=>!d)).length;
   return {vul, gaps, actions:actions.size, eps:seen.length};
 }
@@ -245,7 +247,7 @@ function narrate(ep,phase,h){
   const conceal = ep.concealment==="none" ? "It does not hide anything." : `It ${ep.concealment_text} so the operator sees normal values.`;
   let html=`<div class="step">Attack ${ep.step} of ${EP.length}: ${esc(ep.description)}</div>`;
   const hops=ep.path.map(p=>p[2]).filter(l=>/^T0/.test(l)).join(", then ");
-  if(phase==="path") html+=`<p>The agent gets in with ${esc(hops)}. ${esc(conceal)}</p>`;
+  if(phase==="path") html+=`<p>The attack gets in with ${esc(hops)}. ${esc(conceal)}</p>`;
   else if(phase==="sim"){ const hr=h-(ep.window[0]-ep.trace_start);
     html+=`<p>${hr<0?`Normal operation, ${-hr} h before the attack.`:hr<ep.window[1]-ep.window[0]?`Attack running, hour ${hr} of ${ep.window[1]-ep.window[0]}.`:`Attack over; ${hr-(ep.window[1]-ep.window[0])} h after it stopped.`} ${esc(conceal)}</p>`; }
   else { const harm=ep.impacts.length? esc(ep.impacts.join("; ")) : "No physical harm.";
@@ -253,7 +255,7 @@ function narrate(ep,phase,h){
       : ep.detected ? `<span class="verdict" style="background:${K.ok}">LYNCEUS detected it after ${ep.ttd_hours} h</span>`
       : `<span class="verdict" style="background:${K.replay}">Missed by LYNCEUS</span>`;
     html+=`<p>${harm} ${v}</p>${ep.detected?`<p style="color:${K.muted}">Detectors: ${esc(ep.detectors.join(", "))}. Strongest signals: ${esc((ep.top_sensors||[]).join(", "))}.</p>`:
-      (ep.impacts.length?`<p style="color:${K.muted}">${ep.detected_after_end?"The first alarm came only after the attack window closed.":"No alarm during the attack."}${ep.concealment==="replay_plant"?" From the SCADA server the attacker replays every reading LYNCEUS sees, so the process data alone cannot reveal the attack; network monitoring of the SCADA server has to catch this path.":""}</p>`:"")}`; }
+      (ep.impacts.length?`<p style="color:${K.muted}">${ep.detected_after_end?"The first alarm came only after the attack window closed.":"No alarm during the attack."}${ep.concealment==="replay_plant"&&(!ep.injection||ep.injection==="scada_server")?" From the SCADA server the attacker replays every reading LYNCEUS sees, so the process data alone cannot reveal the attack; network monitoring of the SCADA server has to catch this path.":""}</p>`:"")}`; }
   $("narr").innerHTML=html;
 }
 
@@ -282,7 +284,7 @@ addEventListener("keydown",e=>{ if(e.code==="Space"){e.preventDefault();$("play"
   if(e.code==="ArrowLeft"){cur=Math.max(0,cur-1);phaseT=0;render();} });
 addEventListener("resize",render);
 window.lynceusSeek=(k,t)=>{cur=k;phaseT=t;render();}; // used by the video recorder
-window.lynceusShowEpisode=(action,level)=>{ const i=EP.findIndex(e=>e.action===action&&e.concealment===level);
+window.lynceusShowEpisode=(action,level)=>{ const i=EP.findIndex(e=>e.action===action&&(vkey(e)===level||e.concealment===level));
   if(i<0) return false; if(!order.includes(i)){ $("skip").checked=false; buildOrder(); }
   cur=order.indexOf(i); phaseT=EPDUR-.01; render(); return true; }; // used by the figures
 render();

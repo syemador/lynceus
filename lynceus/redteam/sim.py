@@ -1,6 +1,26 @@
 """Hydraulic simulation of C-Town (EPANET through WNTR) with attacks applied inside a time
 window. Returns hourly telemetry with the BATADAL column names, both as the process actually
 behaves and as SCADA reports it after the attacker's concealment.
+
+`simulate` also takes a benign event (`benign=`), applied inside its window [t0, t1) in hours:
+
+  {"kind": "leak", "junction": J, "flow_lps": q}
+      water leaves junction J at q liters per second, as an added demand whose pattern is 1 inside
+      the window and 0 outside it; EPANET has no time-bounded leak element
+  {"kind": "surge", "multiplier": m}
+      every consumer demand is m times its pattern value inside the window
+  {"kind": "sensor", "column": "L_Tk", "mode": "stuck", "value": v}
+  {"kind": "sensor", "column": "L_Tk", "mode": "drift", "rate": r}
+      the controller of every pump or valve that switches on the level of tank Tk reads a faulty
+      level inside the window: frozen at v (the actuator runs when v is below its switch-on
+      level, stops when v is above its switch-off level, and holds its state otherwise), or the
+      true level plus r meters per hour since the window opened (both switching levels shift by
+      that amount, hour by hour). Outside the window the normal level rules apply. A sensor that
+      no rule reads changes nothing here.
+
+The leak and surge events leave the controls alone, so the hours before the window match the
+normal week. Events that rewrite controls, like the attack window rules, switch on a rule time
+step and can shift a pump's switching time before the window by a few minutes.
 """
 from __future__ import annotations
 
@@ -27,7 +47,9 @@ NOISE = {"L_": 0.01, "F_": 0.3, "P_": 0.15}
 
 def _model(demand_mult: float, seed: int):
     import wntr
-    wn = wntr.network.WaterNetworkModel(str(INP))
+    with warnings.catch_warnings():  # CTOWN.INP lists curves no element uses
+        warnings.simplefilter("ignore", UserWarning)
+        wn = wntr.network.WaterNetworkModel(str(INP))
     wn.options.hydraulic.demand_multiplier = demand_mult
     rng = np.random.default_rng(seed)
     for t in TANKS:
@@ -80,8 +102,85 @@ def _window_rules(wn, attack: dict):
             rule(f"{act}_a_off", inwin, link, LinkStatus.Closed, 5)
 
 
+def _in_window(wn, ev: dict) -> list[bool]:
+    """For each pattern step of the run, whether it falls inside the event window."""
+    step = wn.options.time.pattern_timestep
+    n = int(np.ceil(wn.options.time.duration / step))
+    return [ev["t0"] * 3600 <= k * step < ev["t1"] * 3600 for k in range(n)]
+
+
+def _sensor_rules(wn, ev: dict):
+    """The level rules of every actuator that switches on a faulty level sensor (module doc)."""
+    from wntr.network.controls import (AndCondition, ControlAction, LinkStatus, OrCondition,
+                                       Rule, SimTimeCondition, ValueCondition)
+    col = ev["column"]
+    acts = [a for a, (tank, _, _) in CONTROL_RULES.items() if tank == col]
+    if not acts:
+        return
+    t0, t1 = ev["t0"] * 3600, ev["t1"] * 3600
+    inwin = AndCondition(SimTimeCondition(wn, ">=", t0), SimTimeCondition(wn, "<", t1))
+    outwin = OrCondition(SimTimeCondition(wn, "<", t0), SimTimeCondition(wn, ">=", t1))
+    for name in list(wn.control_name_list):
+        if any(a.target()[0].name in acts for a in wn.get_control(name).actions()):
+            wn.remove_control(name)
+    node = wn.get_node(col[2:])
+
+    def rule(name, cond, link, status, prio):
+        wn.add_control(name, Rule(cond, [ControlAction(link, "status", status)], [],
+                                  priority=prio, name=name))
+    for act in acts:
+        link = wn.get_link(act)
+        _, lo, hi = CONTROL_RULES[act]
+        rule(f"{act}_n_on", AndCondition(outwin, ValueCondition(node, "level", "<", lo)),
+             link, LinkStatus.Open, 3)
+        rule(f"{act}_n_off", AndCondition(outwin, ValueCondition(node, "level", ">", hi)),
+             link, LinkStatus.Closed, 3)
+        if ev["mode"] == "stuck":
+            if ev["value"] < lo:
+                rule(f"{act}_s_on", inwin, link, LinkStatus.Open, 5)
+            elif ev["value"] > hi:
+                rule(f"{act}_s_off", inwin, link, LinkStatus.Closed, 5)
+            continue
+        for h in range(ev["t0"], ev["t1"]):
+            d = ev["rate"] * (h - ev["t0"])
+            hour = AndCondition(SimTimeCondition(wn, ">=", h * 3600),
+                                SimTimeCondition(wn, "<", (h + 1) * 3600))
+            rule(f"{act}_d_on_{h}", AndCondition(hour, ValueCondition(node, "level", "<", lo - d)),
+                 link, LinkStatus.Open, 5)
+            rule(f"{act}_d_off_{h}", AndCondition(hour, ValueCondition(node, "level", ">", hi - d)),
+                 link, LinkStatus.Closed, 5)
+
+
+def _benign_hook(wn, ev: dict):
+    inwin = _in_window(wn, ev)
+    if ev["kind"] == "leak":
+        name = f"leak_{ev['junction']}"
+        wn.add_pattern(name, [1.0 if w else 0.0 for w in inwin])
+        wn.get_node(ev["junction"]).add_demand(ev["flow_lps"] / 1000.0, name)
+    elif ev["kind"] == "surge":
+        made: dict[str, str] = {}
+        default = wn.options.hydraulic.pattern
+        for j in wn.junction_name_list:
+            for d in wn.get_node(j).demand_timeseries_list:
+                if d.base_value == 0:
+                    continue
+                pname = d.pattern_name or default or ""
+                if pname not in made:
+                    mult = list(wn.get_pattern(pname).multipliers) if pname else [1.0]
+                    made[pname] = f"{pname or 'flat'}_surge"
+                    wn.add_pattern(made[pname], [
+                        mult[k % len(mult)] * (ev["multiplier"] if w else 1.0)
+                        for k, w in enumerate(inwin)])
+                d.pattern_name = made[pname]
+    elif ev["kind"] == "sensor":
+        _sensor_rules(wn, ev)
+    else:
+        raise ValueError(f"unknown benign event kind {ev['kind']}")
+
+
 def simulate(attack: dict | None = None, days: int = 7, demand_mult: float = 1.0,
-             seed: int = 0, start: str = "2030-01-01") -> tuple[pd.DataFrame, dict]:
+             seed: int = 0, start: str = "2030-01-01",
+             benign: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """Run the plant. Returns (true hourly telemetry, extra outputs for impact scoring)."""
     import wntr
     wn = _model(demand_mult, seed)
@@ -90,6 +189,8 @@ def simulate(attack: dict | None = None, days: int = 7, demand_mult: float = 1.0
     wn.options.time.hydraulic_timestep = 900
     if attack:
         _window_rules(wn, attack)
+    if benign:
+        _benign_hook(wn, benign)
     with tempfile.TemporaryDirectory() as tmp:  # EPANET writes .inp/.rpt/.bin working files
         res = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix=str(Path(tmp) / "run"))
     pres, flow, stat = res.node["pressure"], res.link["flowrate"], res.link["status"]
