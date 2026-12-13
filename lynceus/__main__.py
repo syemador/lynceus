@@ -139,9 +139,14 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
 
     if a.cmd == "setup":
-        from .reproduce import setup
-        raise SystemExit(setup(model=not a.no_model, browser=not a.no_browser,
-                               dhalsim=not a.no_dhalsim))
+        from . import reproduce
+        try:
+            code = reproduce.setup(model=not a.no_model, browser=not a.no_browser,
+                                   dhalsim=not a.no_dhalsim)
+        except RuntimeError as e:  # a step that cannot finish says why, without a traceback
+            print(f"setup stopped: {e}", file=sys.stderr)
+            raise SystemExit(1) from None
+        raise SystemExit(code)
 
     elif a.cmd == "reproduce":
         from .reproduce import reproduce

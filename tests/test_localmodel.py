@@ -263,3 +263,28 @@ def test_the_small_role_points_at_the_pinned_small_server():
     assert role.base_url == f"http://{small.host}:{small.port}/v1" and role.model == small.alias
     assert len(small.revision) == 40 and len(small.sha256) == 64 and small.size > 0
     assert small.file.endswith("Q4_K_M.gguf")
+
+
+def test_a_missing_release_names_the_setting_to_change(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    def gone(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(urllib.request, "urlopen", gone)
+    with pytest.raises(RuntimeError) as e:
+        L._release_assets("b1")
+    assert "model.runtime" in str(e.value) and "github.com/ggml-org/llama.cpp/releases" in str(e.value)
+
+
+def test_setup_stops_with_a_message_instead_of_a_traceback(monkeypatch, capsys):
+    from lynceus import __main__ as M
+    from lynceus import reproduce
+
+    def broken(**kw):
+        raise RuntimeError("llama.cpp release b1 is not on GitHub")
+    monkeypatch.setattr(reproduce, "setup", broken)
+    with pytest.raises(SystemExit) as e:
+        M.main(["setup"])
+    assert e.value.code == 1
+    assert "setup stopped: llama.cpp release b1 is not on GitHub" in capsys.readouterr().err

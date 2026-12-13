@@ -189,6 +189,12 @@ def _release_assets(tag: str) -> list[dict]:
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)["assets"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError(f"llama.cpp release {tag} is not on GitHub; set model.runtime in "
+                               "config.yaml to a release that lists its builds at "
+                               "https://github.com/ggml-org/llama.cpp/releases") from e
+        raise RuntimeError(f"cannot read llama.cpp release {tag} from GitHub ({e})") from e
     except (urllib.error.URLError, KeyError, json.JSONDecodeError) as e:
         raise RuntimeError(f"cannot read llama.cpp release {tag} from GitHub ({e})") from e
 
