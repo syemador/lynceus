@@ -202,7 +202,7 @@ Every agent role sends its requests to a model server on the same machine, bound
 | Model | [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) (Apache 2.0): a mixture-of-experts model with 35B parameters, 3B of them active per token |
 | File | `Qwen3.6-35B-A3B-Q4_K_M.gguf` from [ggml-org/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF) at revision `52f9f9b8`, 19.1 GiB, SHA-256 `f4ffe03c...ed8c8` |
 | Second model | `Qwen3.5-9B-Q4_K_M.gguf` from [lmstudio-community/Qwen3.5-9B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF) at revision `1379f25c`, 5.2 GiB, SHA-256 `cd76ec20...f2a13`, served on port 8081 for the `small_model` key only |
-| Server | [llama.cpp](https://github.com/ggml-org/llama.cpp) build `b13209`, `llama-server` with the model's own chat template (`--jinja`), one request slot, started with `--offline` and with its monitoring endpoint off |
+| Server | [llama.cpp](https://github.com/ggml-org/llama.cpp) build `b13171`, `llama-server` with the model's own chat template (`--jinja`), one request slot, started with `--offline` and with its monitoring endpoint off |
 | Sampling | Qwen's settings for non-thinking mode (temperature 0.7, top-p 0.8, top-k 20, thinking off) without Qwen's presence penalty, because the penalty pushes the model away from repeating the digits of the record IDs it cites; seed 7 on every request; at most 4,096 tokens per answer |
 | Reference machine | Windows 11 laptop with an 8 GB NVIDIA GeForce RTX 4060 and 32 GB of RAM |
 
@@ -431,7 +431,7 @@ pytest -q
 
 ```yaml
 model:
-  runtime: b13209                   # llama.cpp release
+  runtime: b13171                   # llama.cpp release
   file: Qwen3.6-35B-A3B-Q4_K_M.gguf
   sha256: f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8
   port: 8080

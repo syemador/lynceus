@@ -11,7 +11,7 @@
 # a key. The environment variable LYNCEUS_CONFIG points LYNCEUS at a different config file.
 
 model:
-  runtime: b13209                   # llama.cpp release
+  runtime: b13171                   # llama.cpp release; later tags up to b13250 publish no builds
   variant: auto                     # auto, cuda-12, cuda-13, vulkan or cpu; auto picks CUDA when an NVIDIA driver is present
   repo: ggml-org/Qwen3.6-35B-A3B-GGUF
   revision: 52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a

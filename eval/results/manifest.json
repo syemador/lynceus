@@ -41,13 +41,13 @@
     "sha256": "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8",
     "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
     "revision": "52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a",
-    "runtime": "b13209",
+    "runtime": "b13171",
     "context": 65536
   },
   "steps": {
     "build": {
-      "finished": "2026-12-12T15:07:21",
-      "seconds": 59.3
+      "finished": "2026-12-13T14:30:57",
+      "seconds": 47.8
     }
   }
 }
