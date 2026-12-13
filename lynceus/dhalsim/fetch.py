@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .. import fetch as _fetch
 from ..fetch import ROOT, DownloadError, download
 from . import plant as P
 
@@ -51,12 +52,39 @@ class Member:
     crc: int
 
 
-def md5_of(path: Path) -> str:
-    h = hashlib.md5()
+def md5_of(path: Path, log: Callable[[str], None] | None = None) -> str:
+    """The MD5 of path; with log, a line at least every 30 seconds while it reads."""
+    path, h, done = Path(path), hashlib.md5(), 0
+    total, last = path.stat().st_size, _fetch._clock()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(CHUNK), b""):
             h.update(block)
+            done += len(block)
+            now = _fetch._clock()
+            if log and now - last >= _fetch.REPORT_SECONDS:
+                log(f"{path.name}: checking the MD5, {done / 2**20:,.1f} of {total / 2**20:,.1f} MiB")
+                last = now
     return h.hexdigest()
+
+
+def extract(z: zipfile.ZipFile, infos: list, root: Path, log: Callable[[str], None] | None = None) -> list[Path]:
+    """Extract the members `infos` of z under root, skipping a member already there at full size;
+    with log, a line at least every 30 seconds and after the last member."""
+    out, last = [], _fetch._clock()
+    for k, info in enumerate(infos, 1):
+        dest = _inside(Path(root), info.filename)
+        if not (dest.exists() and dest.stat().st_size == info.file_size):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            part = dest.with_name(dest.name + ".part")
+            with z.open(info) as src, open(part, "wb") as dst:
+                shutil.copyfileobj(src, dst, CHUNK)
+            part.replace(dest)
+        out.append(Path(root) / info.filename)
+        now = _fetch._clock()
+        if log and (now - last >= _fetch.REPORT_SECONDS or k == len(infos)):
+            log(f"extracting: {k} of {len(infos)} members")
+            last = now
+    return out
 
 
 def pcap_batches() -> list[int]:
@@ -117,7 +145,7 @@ def fetch(root: Path = DEFAULT_ROOT, members: str = "needed", log: Callable[[str
             log(f"{ARCHIVE}: downloading {size / 2**30:,.1f} GiB from {url}")
             download(url, archive, None, size, log)
         log(f"{ARCHIVE}: checking the MD5")
-        got = md5_of(archive)
+        got = md5_of(archive, log)
         if got != md5:
             archive.unlink()
             raise DownloadError(f"{ARCHIVE}: MD5 {got} does not match the expected {md5}; the file "
@@ -128,19 +156,10 @@ def fetch(root: Path = DEFAULT_ROOT, members: str = "needed", log: Callable[[str
     if members == "none":
         return [archive]
     batches = set(pcap_batches()) if members == "needed" else set()
-    out = []
     with zipfile.ZipFile(archive) as z:
         infos = [i for i in z.infolist() if not i.is_dir()]
         pick = infos if members == "all" else [i for i in infos if needed(i.filename, batches)]
-        for info in pick:
-            dest = _inside(root, info.filename)
-            if not (dest.exists() and dest.stat().st_size == info.file_size):
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                part = dest.with_name(dest.name + ".part")
-                with z.open(info) as src, open(part, "wb") as dst:
-                    shutil.copyfileobj(src, dst, CHUNK)
-                part.replace(dest)
-            out.append(root / info.filename)
+        out = extract(z, pick, root, log)
     log(f"{ARCHIVE}: {len(out)} members ready under {root}")
     return out
 

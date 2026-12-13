@@ -20,6 +20,8 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 CHUNK = 1 << 20
+REPORT_SECONDS = 30.0  # a slow transfer still shows it is moving
+_clock = time.monotonic
 
 
 class DownloadError(Exception):
@@ -95,13 +97,18 @@ def _transfer(url: str, part: Path, total: int | None, log, timeout: float) -> i
             log(f"{part.name.removesuffix('.part')}: resuming at {_mib(have)}")
         step = max(total // 20, CHUNK) if total else None
         next_report = (have // step + 1) * step if step else None
+        last = _clock()
         with open(part, "ab" if have else "wb") as f:
             while block := resp.read(CHUNK):
                 f.write(block)
                 have += len(block)
-                if next_report and have >= next_report:
-                    log(f"{part.name.removesuffix('.part')}: {_mib(have)} of {_mib(total)}")
-                    next_report += step
+                now = _clock()
+                if (next_report and have >= next_report) or now - last >= REPORT_SECONDS:
+                    done = f"{_mib(have)} of {_mib(total)}" if total else f"{_mib(have)} so far"
+                    log(f"{part.name.removesuffix('.part')}: {done}")
+                    last = now
+                    while next_report and have >= next_report:
+                        next_report += step
     return total
 
 

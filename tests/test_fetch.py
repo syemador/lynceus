@@ -122,3 +122,29 @@ def test_verify_lists_missing_and_changed_files(tmp_path):
     (tmp_path / "a.bin").write_bytes(PAYLOAD)
     (tmp_path / "b.bin").write_bytes(b"changed")
     assert F.verify(tmp_path, remotes) == ["b.bin"]
+
+
+def test_progress_prints_at_least_every_30_seconds(tmp_path, monkeypatch):
+    """A slow transfer still prints a line every 30 seconds, not only every twentieth of the file."""
+    chunks = [b"x" * F.CHUNK] * 3
+
+    class Resp:
+        status = 200
+        headers = {"Content-Length": str(100 * F.CHUNK)}
+
+        def read(self, n):
+            return chunks.pop(0) if chunks else b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(F.urllib.request, "urlopen", lambda req, timeout: Resp())
+    ticks = iter(range(0, 10_000, 31))
+    monkeypatch.setattr(F, "_clock", lambda: next(ticks))
+    lines = []
+    F._transfer("http://127.0.0.1/blob", tmp_path / "blob.part", None, lines.append, 60.0)
+    assert lines == ["blob: 1.0 MiB of 100.0 MiB", "blob: 2.0 MiB of 100.0 MiB",
+                     "blob: 3.0 MiB of 100.0 MiB"]

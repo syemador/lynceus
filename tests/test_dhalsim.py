@@ -660,3 +660,28 @@ def test_build_limit_keeps_the_first_cases(dh_root, tmp_path, monkeypatch):
     assert s["cases"] == 1
     lines = (tmp_path / "one" / "truth.jsonl").read_text().splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["kind"] == "attack"
+
+
+def test_the_archive_check_and_the_extraction_report_progress(tmp_path, monkeypatch):
+    import zipfile
+
+    from lynceus import fetch as FT
+    from lynceus.dhalsim import fetch as DF
+    ticks = iter(range(0, 10_000, 31))
+    monkeypatch.setattr(FT, "_clock", lambda: next(ticks))
+    monkeypatch.setattr(DF, "CHUNK", 4)
+    blob = tmp_path / "blob.bin"
+    blob.write_bytes(b"0123456789ab")
+    lines = []
+    assert DF.md5_of(blob, log=lines.append) == hashlib.md5(b"0123456789ab").hexdigest()
+    assert lines and all(line.startswith("blob.bin: checking the MD5,") for line in lines)
+
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        for name in ("x/one.csv", "x/two.csv"):
+            z.writestr(name, "1,2\n")
+    lines = []
+    with zipfile.ZipFile(archive) as z:
+        out = DF.extract(z, z.infolist(), tmp_path / "root", log=lines.append)
+    assert [p.name for p in out] == ["one.csv", "two.csv"]
+    assert lines == ["extracting: 1 of 2 members", "extracting: 2 of 2 members"]

@@ -117,7 +117,8 @@ def setup(model: bool = True, browser: bool = True, dhalsim: bool = True, log=pr
     from .redteam import blue
     from .store import DEFAULT_DB
     if not provenance.fresh(blue.MODEL, "blue"):
-        log("fitting the blue team on simulated normal weeks of C-Town")
+        log("fitting the blue team on 22 simulated normal weeks of C-Town; the fit prints "
+            "nothing until it ends")
         blue.train()
     if not provenance.fresh(DEFAULT_DB, "batadal_store"):
         log("building the BATADAL evidence store")
