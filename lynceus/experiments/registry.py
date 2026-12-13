@@ -156,9 +156,7 @@ def load_blue():
     """The blue team's model, which the case build trains; a run never trains it, because
     training would write outside the run's folder."""
     from ..redteam import blue as BT
-    if not BT.MODEL.exists():
-        raise FileNotFoundError(f"{BT.MODEL} is missing; the case build trains it")
-    return BT.load()
+    return BT.load()  # refuses a missing or stale model instead of fitting one
 
 
 def normal_weeks(store) -> list:
@@ -522,7 +520,9 @@ def _bat_contam(ctx: RunContext) -> dict:
     from ..agents.variants import VARIANTS
     from ..cases.spec import SPLIT, load_split
     from . import renamed
+    from ..pipeline import require_store
     ctx.use(SPLIT)
+    require_store(DEFAULT_DB)
     src = ctx.use(DEFAULT_DB)
     store = ReadOnlyStore(src)
     cases, truth = renamed.batadal_cases(store, load_split()["batadal"][ctx.split], ctx.split)

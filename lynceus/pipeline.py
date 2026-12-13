@@ -55,12 +55,30 @@ def build_batadal(store: EvidenceStore) -> dict:
     return out
 
 
-def build(store: EvidenceStore | None = None) -> dict:
-    from . import manifest
+def build(store: EvidenceStore | None = None, results: bool = True) -> dict:
+    """Fill the evidence store with BATADAL and record what produced it. With results=True the
+    metrics go to eval/results and the step to its manifest; setup passes False, because setup
+    rebuilds only the store the keys read and leaves the published results alone."""
+    from . import manifest, provenance
     store = store or EvidenceStore()
     t0 = time.time()
-    results = {"batadal": build_batadal(store)}
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "metrics.json").write_text(json.dumps(results, indent=2, default=str))
-    manifest.record("build", time.time() - t0)
-    return results
+    out = {"batadal": build_batadal(store)}
+    provenance.stamp(store.path, "batadal_store")
+    if results:
+        RESULTS.mkdir(parents=True, exist_ok=True)
+        (RESULTS / "metrics.json").write_text(json.dumps(out, indent=2, default=str))
+        manifest.record("build", time.time() - t0)
+    return out
+
+
+def require_store(path: Path) -> None:
+    """Raise unless the evidence store at `path` exists and was built by the current code and
+    data, so a run never reads incidents an older build wrote."""
+    from . import provenance
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"the evidence store is missing at {path}; build it with "
+                                "python -m lynceus build")
+    if not provenance.fresh(path, "batadal_store"):
+        raise RuntimeError(f"the evidence store at {path} was built by another version of the code "
+                           "or data; build it again with python -m lynceus build")

@@ -92,11 +92,24 @@ def _dhalsim() -> Check:
                  "python -m lynceus fetch --dhalsim" if bad else "")
 
 
+def _derived(name: str, path, kind: str, done: str, fix: str) -> Check:
+    from . import provenance
+    if provenance.fresh(path, kind):
+        return Check(name, True, done, "")
+    state = "made by another version of the code" if path.exists() else "not made yet"
+    return Check(name, False, state, fix)
+
+
 def _blue() -> Check:
     from .redteam import blue
-    ok = blue.MODEL.exists()
-    return Check("blue team", ok, "fitted on simulated normal weeks" if ok else "not fitted yet",
-                 "" if ok else 'python -c "from lynceus.redteam import blue; blue.train()"')
+    return _derived("blue team", blue.MODEL, "blue", "fitted on simulated normal weeks",
+                    "python -m lynceus setup")
+
+
+def _store() -> Check:
+    from .store import DEFAULT_DB
+    return _derived("store", DEFAULT_DB, "batadal_store", "BATADAL evidence store built",
+                    "python -m lynceus build")
 
 
 def run_checks(full_hash: bool = False, start_server: bool = True, model: bool = True,
@@ -106,7 +119,7 @@ def run_checks(full_hash: bool = False, start_server: bool = True, model: bool =
     from . import localmodel as LM
     from .agents.llm import client_for, load_roles
 
-    checks = [_python(), _packages(), _datasets(), _dhalsim(), _blue()]
+    checks = [_python(), _packages(), _datasets(), _dhalsim(), _blue(), _store()]
     cfg = LM.load_server_config()
     roles = load_roles()
     local = LM.uses_local_server(cfg, [r.base_url for r in roles.values()])

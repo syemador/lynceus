@@ -380,7 +380,7 @@ python -m lynceus check-phase smoke
 `setup.bat` and `setup.sh` create the virtual environment in `.venv`, install the pinned packages from `requirements.lock` and run `python -m lynceus setup`. Setup then:
 
 - downloads the BATADAL files and the DHALSIM archive;
-- fits the blue team on simulated normal weeks;
+- fits the blue team on simulated normal weeks and builds the BATADAL evidence store, unless the current code already made them;
 - installs the llama.cpp build and both model files.
 
 Setup checks every download against its hash, resumes a download that breaks off, makes sure a browser can render the figures, and ends with `python -m lynceus doctor`. After setup, no LYNCEUS command sends a request to any host other than the machine itself.
@@ -400,10 +400,10 @@ pytest -q
 
 | Command | What it does |
 |---|---|
-| `setup [--no-model] [--no-dhalsim] [--no-browser]` | Downloads the datasets, fits the blue team, installs the llama.cpp build and both model files, makes sure a browser can render the figures, then runs `doctor` |
+| `setup [--no-model] [--no-dhalsim] [--no-browser]` | Downloads the datasets, fits the blue team and builds the BATADAL evidence store when the current code has not made them, installs the llama.cpp build and both model files, makes sure a browser can render the figures, then runs `doctor` |
 | `reproduce [--stage S] [--skip STEP ...]` | For one stage (the suite by default): verify, build, phase, draft, figures, video and report, each recorded in `eval/results/manifest.json` |
 | `fetch [--force] [--dhalsim]` | Downloads the BATADAL files and, with `--dhalsim`, the DHALSIM archive, and checks them |
-| `doctor [--full] [--no-start]` | Checks Python, the packages, the datasets, the DHALSIM archive, the blue team, the model server and model file, a test tool call, the browser and ffmpeg, and prints the fix for each failure |
+| `doctor [--full] [--no-start]` | Checks Python, the packages, the datasets, the DHALSIM archive, the blue team, the BATADAL evidence store, the model server and model file, a test tool call, the browser and ffmpeg, and prints the fix for each failure |
 | `model install\|start\|stop\|status [--model main\|small]` | Installs the llama.cpp build and a model file, starts or stops a server, or shows what is installed and running |
 | `build` | Fits the BATADAL detectors, fills the evidence store, writes `eval/results/metrics.json` |
 | `incidents [--dataset D] [--limit N]` | Lists incidents ranked by score |
@@ -478,6 +478,7 @@ flowchart LR
   - the development stages read development cases and BATADAL's training set 2;
   - the suite alone reads the evaluation cases and the BATADAL test set;
   - HydroJEV's prior in the suite comes from the development answers.
+- **Derived files record what made them.** The blue team and the BATADAL evidence store each carry a fingerprint of the code and data that produced them; setup remakes a file whose fingerprint no longer matches, and a run refuses such a file instead of reading it.
 - **The scorer reads ground truth from `truth.jsonl`.** The file lives next to the evidence store and never inside it.
 - **Numerics differ slightly between platforms.** Hydraulic and gradient-boosting numerics, and the rounding of llama.cpp's GPU and CPU backends, vary from machine to machine. Each manifest names the platform that produced its run.
 

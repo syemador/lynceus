@@ -96,9 +96,10 @@ def reproduce(skip=frozenset(), stage: str = "suite", log=print, runners: dict |
 
 
 def setup(model: bool = True, browser: bool = True, dhalsim: bool = True, log=print) -> int:
-    """Download the datasets, fit the blue team on simulated normal weeks, install the model
-    server with both model files, make sure a browser for the figures exists, then run the setup
-    check. Returns its exit code."""
+    """Download the datasets, fit the blue team on simulated normal weeks and build the BATADAL
+    evidence store unless the current code already produced them, install the model server with
+    both model files, make sure a browser for the figures exists, then run the setup check.
+    Returns its exit code."""
     import subprocess
     import sys
 
@@ -112,10 +113,15 @@ def setup(model: bool = True, browser: bool = True, dhalsim: bool = True, log=pr
     if dhalsim:
         from .dhalsim.fetch import fetch as fetch_dhalsim
         fetch_dhalsim(log=log)
+    from . import pipeline, provenance
     from .redteam import blue
-    if not blue.MODEL.exists():
+    from .store import DEFAULT_DB
+    if not provenance.fresh(blue.MODEL, "blue"):
         log("fitting the blue team on simulated normal weeks of C-Town")
         blue.train()
+    if not provenance.fresh(DEFAULT_DB, "batadal_store"):
+        log("building the BATADAL evidence store")
+        pipeline.build(results=False)
     cfg = LM.load_server_config()
     local = LM.uses_local_server(cfg, [r.base_url for r in load_roles().values()])
     if local and model:

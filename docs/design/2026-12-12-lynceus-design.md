@@ -99,7 +99,7 @@ Packaging:
 
 ## 7. Commands
 
-- `setup.bat` (Windows) or `setup.sh` (Linux, macOS) creates the virtual environment, installs the pinned packages and runs `python -m lynceus setup`: download the datasets, fit the blue team, install the llama.cpp build and both model files, find or install a browser for the figures, and run `python -m lynceus doctor`.
+- `setup.bat` (Windows) or `setup.sh` (Linux, macOS) creates the virtual environment, installs the pinned packages and runs `python -m lynceus setup`: download the datasets, fit the blue team and build the BATADAL evidence store unless the current code already made them, install the llama.cpp build and both model files, find or install a browser for the figures, and run `python -m lynceus doctor`.
 - `python -m lynceus phase STAGE` runs every run key of a stage (`smoke`, `e1`, `suite`) one at a time into `runs/STAGE/`; `check-phase STAGE` checks the stage against its pass criteria; `draft STAGE` scores the stage once and renders every table and figure stamped "draft".
 - `python -m lynceus reproduce --stage STAGE` runs verify, build, the stage's keys, draft, figures, video and report in order, and records the platform, the package versions, the dataset and model hashes, the llama.cpp build and the steps it ran.
 - Downloads resume after an interruption and fail on a hash mismatch.
@@ -113,6 +113,7 @@ Packaging:
 - Every simulated week runs the controller logic of `CTOWN.INP` as rules, so an attacked week equals the normal week of its seed until the attack window opens, and every concealment variant of one action shares its week.
 - The investigation agent has `pump_pressure_agreement`, because a replay makes the concealed signals look normal and the pressure sensors outside the replay witness the pump's actual state.
 - The sealed split was drawn once (seed 20261212). The development stages read development cases and BATADAL's training set 2; only the suite reads the evaluation cases and the BATADAL test set.
+- The blue team and the BATADAL evidence store carry a fingerprint of the code, data and package versions that produced them (`lynceus/provenance.py`). Setup remakes a file whose fingerprint no longer matches, and a run refuses it, so a pull that changes the simulation or the detectors never leaves a run reading a stale file.
 - Results are computed once into run folders and `eval/results/`; the README's result blocks, the figures and the video are rendered from those files.
 
 ## 9. Evaluation

@@ -122,9 +122,7 @@ class _Unpickler(pickle.Unpickler):
 def load_blue(path: Path | None = None):
     """The simulation blue team of `redteam/blue.py`, loaded with lynceus classes only."""
     path = Path(path or B.MODEL)
-    if not path.exists():
-        raise FileNotFoundError(f"the simulation blue team is missing at {path}; train it with "
-                                "lynceus.redteam.blue.train() before building cases")
+    B.require(path)
     with open(path, "rb") as f:
         return _Unpickler(f).load()
 

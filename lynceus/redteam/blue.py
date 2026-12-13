@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .. import provenance
 from ..detect import process_batadal as PB
 from .sim import simulate
 
@@ -46,11 +47,26 @@ def train(n_train: int = 16, n_holdout: int = 6, path: Path = MODEL) -> Blue:
     blue = Blue(model, train.drop(columns=["label"]), model.cfg.threshold)
     path.parent.mkdir(parents=True, exist_ok=True)
     pickle.dump(blue, open(path, "wb"))
+    provenance.stamp(path, "blue")
     return blue
 
 
+def require(path: Path = MODEL) -> None:
+    """Raise unless the blue team at `path` exists and was fitted by the current simulation and
+    detectors: a run reads it but never fits it, because fitting writes outside the run's folder."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"the simulation blue team is missing at {path}; fit it with "
+                                "python -m lynceus setup")
+    if not provenance.fresh(path, "blue"):
+        raise RuntimeError(f"the simulation blue team at {path} was fitted by another version of "
+                           "the simulation or its detectors; fit it again with python -m lynceus setup")
+
+
 def load(path: Path = MODEL) -> Blue:
-    return pickle.load(open(path, "rb")) if path.exists() else train(path=path)
+    require(path)
+    with open(path, "rb") as f:
+        return pickle.load(f)
 
 
 def detect(blue: Blue, reported: pd.DataFrame) -> pd.DataFrame:
