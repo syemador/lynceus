@@ -176,3 +176,9 @@ def test_a_fresh_request_turns_off_the_prompt_cache_and_keeps_the_extra_body():
     C.complete(client, LOCAL, [{"role": "user", "content": "hi"}], None)
     assert "cache_prompt" not in client.kwargs["extra_body"]
     assert "cache_prompt" not in LOCAL.extra_body  # the role's settings stay as they were
+
+
+def test_the_context_reserve_covers_every_configured_answer_limit():
+    from lynceus.agents.llm import load_roles
+    for role, cfg in load_roles().items():
+        assert cfg.max_tokens and cfg.max_tokens <= C._RESERVED_TOKENS, role

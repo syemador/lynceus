@@ -259,7 +259,7 @@ mixture-of-experts model for a smaller dense model that fits the 8 GB GPU.
 | C2: the paper | 0 | phase C output | 0 | 0 |
 
 Phase A runs one development case per local-model key, with the agent rounds capped at triage 1,
-investigation 2 and explanation 1. The answer length stays the role's own 4,096 tokens, because a
+investigation 2 and explanation 1. The answer length stays the role's own 8,192 tokens, because a
 shorter limit cuts off answers whose timestamps and record IDs the tokenizer splits digit by digit,
 and a cut-off investigation answer skips the explanation agent that phase A must reach. One case
 is the smallest slice of a local-model key, so its run time is the measured cost of one
