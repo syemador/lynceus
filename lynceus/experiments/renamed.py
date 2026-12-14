@@ -234,11 +234,13 @@ def batadal_cases(store, block: dict, split: str) -> tuple[list[dict], list[dict
                       "extent": None, "assets": sorted(assets), "zones": sorted(zones),
                       "falsified_signals": list(a.concealed), "techniques": None,
                       "attack_window": [t0, t1]})
-    known = {i["incident_id"]: i for i in incidents}
-    for iid in block.get("benign_incidents", []):
-        inc = known.get(iid) or store.get_incident(iid)
-        if inc is None:
-            raise KeyError(f"incident {iid} of the case split is not in the store")
+    # the false alarms: every incident outside the attack windows. The split names the rule, not
+    # incident IDs, because detector numerics differ slightly between machines and so do the IDs.
+    windows = [(a.t_start.isoformat(), a.t_end.isoformat()) for a in B.attacks(block["split"])]
+    for inc in sorted(incidents, key=lambda i: i["incident_id"]):
+        if any(inc["t_start"] <= t1 and inc["t_end"] >= t0 for t0, t1 in windows):
+            continue
+        iid = inc["incident_id"]
         cid = _case_id(split, iid)
         cases.append(_case(cid, split, dataset, [inc["t_start"], inc["t_end"]],
                            {"type": "incident", "incident_id": iid}))

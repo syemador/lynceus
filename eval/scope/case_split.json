@@ -181,28 +181,14 @@
     "dev": {
       "split": "train2",
       "attacks": 7,
-      "benign_incidents": [
-        "I-3048b7c8f7",
-        "I-49204f7fdf",
-        "I-4aefd0e1ab",
-        "I-4af3b3f88c",
-        "I-509511888f",
-        "I-5f858c64ef",
-        "I-66606b8037",
-        "I-c304ba2668",
-        "I-d8fa836c89",
-        "I-d94736bdc3",
-        "I-ebea996921"
-      ]
+      "benign": "every incident outside the attack windows",
+      "benign_at_seal": 11
     },
     "eval": {
       "split": "test",
       "attacks": 7,
-      "benign_incidents": [
-        "I-272e028eb8",
-        "I-87389a0566",
-        "I-c47f15eb62"
-      ]
+      "benign": "every incident outside the attack windows",
+      "benign_at_seal": 3
     }
   }
 }

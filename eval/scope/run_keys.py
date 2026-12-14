@@ -61,7 +61,7 @@ def case_counts(sp: dict) -> dict:
     nb = {s: len(BENIGN) * BENIGN_PER_TYPE[s] for s in ("dev", "eval")}
     dh = {s: len(DHALSIM[s]["attacks"]) + len(DHALSIM[s]["no_attack"]) + DHALSIM[s]["benign_windows"]
           for s in ("dev", "eval")}
-    bat = {s: sp["batadal"][s]["attacks"] + len(sp["batadal"][s]["benign_incidents"]) for s in ("dev", "eval")}
+    bat = {s: sp["batadal"][s]["attacks"] + sp["batadal"][s]["benign_at_seal"] for s in ("dev", "eval")}
     return {
         ("cases_all", "ctown_wntr"): {"dev": len(sp["actions"]["dev"]) * nv + nb["dev"],
                                       "eval": len(sp["actions"]["eval"]) * nv + nb["eval"]},

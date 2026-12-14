@@ -293,7 +293,7 @@ def test_recording_client_keeps_every_raw_reply():
                       "finish_reason": "stop"}]
 
 
-def test_batadal_cases_take_the_top_incident_of_each_attack_and_the_listed_false_alarms(tmp_path):
+def test_batadal_cases_take_the_top_incident_of_each_attack_and_every_false_alarm(tmp_path):
     store = EvidenceStore(tmp_path / "e.sqlite")
     weak = Alert("batadal:test", "process", "residual", "T3", "2017-01-16T10:00:00",
                  "2017-01-16T20:00:00", 5.0, [])
@@ -305,7 +305,7 @@ def test_batadal_cases_take_the_top_incident_of_each_attack_and_the_listed_false
     store.put_alerts([weak, strong, calm])
     store.put_incidents(incidents)
     by_asset = {i.asset: i.incident_id for i in incidents}
-    block = {"split": "test", "attacks": 7, "benign_incidents": [by_asset["T1"]]}
+    block = {"split": "test", "attacks": 7, "benign": "every incident outside the attack windows"}
     cases, truth = RN.batadal_cases(store, block, "eval")
     assert len(cases) == len(truth) == 8
     kinds = {t["case_id"]: t for t in truth}

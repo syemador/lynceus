@@ -152,8 +152,8 @@ evaluation actions form the core set (two per kind).
 | C-Town WNTR, evaluation (core) | 12 x 13 = 156 | 60 | 216 |
 | DHALSIM recorded, development | 1 scenario | 1 no-attack scenario + 6 normal windows | 8 |
 | DHALSIM recorded, evaluation | 5 scenarios | 1 no-attack scenario + 12 normal windows | 18 |
-| BATADAL, development (training set 2) | 7 attacks | 11 false-alarm incidents | 18 |
-| BATADAL, evaluation (test set) | 7 attacks | 3 false-alarm incidents | 10 |
+| BATADAL, development (training set 2) | 7 attacks | every incident outside the attack windows (11 on the reference build) | 18 |
+| BATADAL, evaluation (test set) | 7 attacks | every incident outside the attack windows (3 on the reference build) | 10 |
 
 Development actions: L_T1-spoof_low, L_T5-spoof_high, PU1-thresholds-drain, PU2-force_off,
 PU8-force_on, V2-thresholds-overflow. The core actions and the evaluation list are in the split

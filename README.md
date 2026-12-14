@@ -241,8 +241,8 @@ The sealed split sits in `eval/scope/case_split.json`. The case builder writes e
 | C-Town, evaluation core | 12 of those actions, two per kind, x 13 variants | 60 | 216 |
 | DHALSIM recorded, development | 1 scenario | 1 network-event scenario, 6 normal windows | 8 |
 | DHALSIM recorded, evaluation | 5 scenarios | 1 network-event scenario, 12 normal windows | 18 |
-| BATADAL, development (training set 2) | 7 attacks | 11 false-alarm incidents | 18 |
-| BATADAL, evaluation (test set) | 7 attacks | 3 false-alarm incidents | 10 |
+| BATADAL, development (training set 2) | 7 attacks | every incident outside the attack windows (11 on the reference build) | 18 |
+| BATADAL, evaluation (test set) | 7 attacks | every incident outside the attack windows (3 on the reference build) | 10 |
 
 **C-Town variants and benign events**
 - The 13 variants are no concealment, plus four coverage levels at each of three injection points.
